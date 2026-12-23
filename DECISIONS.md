@@ -500,3 +500,31 @@ After D-075, a check of the new code found more edits that would let G3 or G10 p
    - In a region claimcheck blanks outside a claim value, an HTML entity that renders as a numeral (`&half;`, `&#xBD;`) is replaced by a stand-in as a numeral is. An entity whose name has no digit would otherwise render a numeral that no stand-in marks.
    - A stand-in in an `alt`, `title`, or `aria-label` attribute counts as shown. claimcheck itself checks these attributes as visible text.
 3. README.md says what the render scan checks: numerals claimcheck skipped as code that GitHub shows as text, and numerals in drawn blocks. docs/CLAIMS.md also says the scan renders with cmark-gfm, which GitHub's renderer is built on, and that GitHub's other math forms and its HTML sanitizer are not emulated.
+
+## D-078 2026-12-23: an independent check of D-077 found more ways around G3 and G10 (recorded before acting, no E1 data)
+
+An adversarial agent tested `tools/ship_check.py` at 3f53c53 in a scratch copy and confirmed each bypass below by running the gate. README.md, as published at 3f53c53, says the ship check fails if a numeral that claimcheck skipped as code is shown as text. The first two G10 forms escaped that check until this fix, so CORRECTIONS.md records it. All changes stay in `tools/ship_check.py`.
+
+1. G3:
+   - ci.yml is read with a loader that refuses duplicate keys and YAML merge keys (`<<`). PyYAML accepts both, but GitHub rejects the file or reads it differently.
+   - Every job ID must match GitHub's syntax (a letter or `_`, then letters, digits, `-`, or `_`), because one invalid ID makes GitHub reject the whole file.
+   - Only `UV_PYTHON` in the job's env binds the Python. `make setup` runs uv, which reads `UV_PYTHON` and otherwise `.python-version` (3.12). An `actions/setup-python` step alone therefore leaves both legs on 3.12, which the agent reproduced with uv. This replaces the binding in D-075 item 2's third bullet.
+   - The matrix holds `python-version` and nothing else, and `strategy` holds only `fail-fast` and `matrix`. An `exclude` entry matches partially, so `{lane: full}` drops every leg, and `include` can add a leg on another Python.
+   - `continue-on-error` fails whatever its value. PyYAML reads `no` as false, but GitHub reads it as a string.
+   - `runs-on` must be a GitHub-hosted Ubuntu label (`ubuntu-latest`, `ubuntu-24.04`, `ubuntu-22.04`). A typo leaves the job queued and never run.
+   - A `branches` list must not hold a negated pattern. In `[main, "!main"]` the later negation excludes main.
+2. G10's render scan:
+   - Stand-ins keep the class of the characters they replace, so the probe parses like the document.
+     - A run of ASCII digits becomes a stand-in that starts with a digit, and any other numeral becomes one that starts with a non-ASCII letter. A `.` or `,` between digits stays.
+     - The digits of an ordered-list marker and of an HTML tag name (such as `h2`) stay as they are: claimcheck exempts list markers, and a tag name is never shown unless the tag is invalid.
+     - The old letters-only stand-in turned `<0.912>` into a tag. It also turned a list marker or `<h2>` hidden inside a comment into plain text, while GitHub shows the list or the heading.
+   - Numerals in spans claimcheck exempts as link targets, link reference definitions, or HTML tags get stand-ins too. A line claimcheck takes for one of these but GitHub shows as text now fails. Examples:
+     - a footnote definition;
+     - a definition with trailing text or inside a paragraph;
+     - a stray `](...)`;
+     - a "tag" with a non-ASCII character in it.
+   - The render enables footnotes, as GitHub does.
+   - In a mermaid block, an entity code such as `#half;` that decodes to a numeral fails, as a numeral does.
+3. Known limits that stay with the reviewer, in docs/CLAIMS.md:
+   - G3 accepts any version tag of the allowed actions.
+   - A sequence diagram's `autonumber` draws step numbers that are not in the source.
