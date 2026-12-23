@@ -484,3 +484,19 @@ Interpretation (review 6, non-blocking item 4): this is a pause, not a stop.
 - E1 resumes with the same plans, models, and settings through docs/E1_RUNBOOK.md.
 - Neither the pause nor the machine change at resumption is in the preregistration. When E1 is analyzed, docs/REPORT.md lists both as deviations beside the amendments.
 - When E1 resumes, DECISIONS.md records the new machine's CPU model, core count, and llama-cpp-python version (uv.lock pins 0.3.36).
+
+## D-077 2026-12-23: the rest of the ways around G3 and G10, closed before review 7 (recorded before acting, no E1 data)
+
+After D-075, a check of the new code found more edits that would let G3 or G10 pass while their property was false. Each needs a deliberate edit, but so did review 6's full-width Mermaid digits, so they are closed the same way, in `tools/ship_check.py` only.
+
+1. G3. A job counts as running `make ci` on 3.11 and 3.12 only if nothing in the workflow can skip, replace, or change that step. On top of D-075 item 2:
+   - The job sets no keys beyond `name`, `runs-on`, `timeout-minutes`, `permissions`, `strategy`, `env`, and `steps`. This rules out `needs`, which skips the job when the job it waits on is skipped, plus `container`, which can supply its own `make`, and `defaults`. `runs-on` is a plain string, not an expression.
+   - The workflow sets no `defaults`. The workflow's env, the job's env, and the step's env set only `UV_PYTHON`. Variables such as `MAKEFLAGS` (`-n` turns `make ci` into a dry run), `BASH_ENV`, and `PATH` can each stop `make ci` from running the checks.
+   - The `make ci` step sets no keys beyond `run`, `name`, `env`, and `timeout-minutes`. This rules out `shell` (`true {0}` skips the command) and `working-directory`.
+   - Every step before it is `actions/checkout` (with nothing but `fetch-depth`), a Python setup action (with nothing but `python-version`), or `run: make <target>`. Any other command could rewrite the commit under test, `GITHUB_ENV`, `GITHUB_PATH`, or `make` itself.
+   - A push or pull_request trigger must run for main: no `paths`, `paths-ignore`, `branches-ignore`, `tags`, or `tags-ignore` filter, and a `branches` list, if given, that names main.
+   - What `make ci` runs is the Makefile's business. G3 already runs `make ci` in the clean clone.
+2. G10. Two more forms are closed in the render scan:
+   - In a region claimcheck blanks outside a claim value, an HTML entity that renders as a numeral (`&half;`, `&#xBD;`) is replaced by a stand-in as a numeral is. An entity whose name has no digit would otherwise render a numeral that no stand-in marks.
+   - A stand-in in an `alt`, `title`, or `aria-label` attribute counts as shown. claimcheck itself checks these attributes as visible text.
+3. README.md says what the render scan checks: numerals claimcheck skipped as code that GitHub shows as text, and numerals in drawn blocks. docs/CLAIMS.md also says the scan renders with cmark-gfm, which GitHub's renderer is built on, and that GitHub's other math forms and its HTML sanitizer are not emulated.
