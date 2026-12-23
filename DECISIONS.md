@@ -528,3 +528,9 @@ An adversarial agent tested `tools/ship_check.py` at 3f53c53 in a scratch copy a
 3. Known limits that stay with the reviewer, in docs/CLAIMS.md:
    - G3 accepts any version tag of the allowed actions.
    - A sequence diagram's `autonumber` draws step numbers that are not in the source.
+4. Narrowed while implementing, the same day, before the code was committed:
+   - Only these digits keep their place:
+     - those of a list marker GitHub reads as one (ASCII digits, then a space, a tab, or the line's end);
+     - that of an `h1` to `h6` tag that opens an HTML block.
+   - Any other digit in a tag name gets a stand-in that keeps the name valid, so an invalid tag GitHub shows as text, such as `<h37!>`, fails.
+   - The scan treats as hidden only what a browser parses as markup: `<` followed by a letter, `/`, `!`, or `?`.

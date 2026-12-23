@@ -223,3 +223,13 @@ Every changed or withdrawn claim gets a dated entry here (rule 3 of the build br
   - prereg/0001-e1.md says the sham keeps the whole opening user message, and its section 8 states the caveat.
   - Review 6 raised all four points (non-blocking items 1, 2, 4, and 9).
 - **Support:** artifacts/review/latest.json; artifacts/power/min_events.json; prereg/0001-e1.md; DECISIONS.md D-075 and D-076.
+
+## 2026-12-23: what G10's render scan catches (README.md, docs/ARTIFACTS.md, docs/CLAIMS.md)
+
+- **Claim as stated:** README.md (commit 3f53c53) said the ship check fails if a numeral that claimcheck skipped as code is shown as text.
+- **What changed:**
+  - Two forms escaped that check. A numeral in angle brackets, such as `<0.912>`, in text claimcheck masked: the scan's stand-in, made of letters, turned it into an HTML tag that the rendered copy hid. And an ordered-list marker or an `<h2>` tag inside a comment or a fence that GitHub shows: the stand-in changed how the copy parsed the lines around it.
+  - The scan's stand-ins now keep the kind of character they replace. The digits of ordered-list markers and of block-opening heading tags stay as they are. The scan also checks numerals in spans claimcheck exempts as link targets, link definitions, or HTML tags, renders footnotes, and reads mermaid entity codes (DECISIONS.md D-078).
+  - README.md now names the exempt spans and sets ordered-list markers aside, since claimcheck exempts them wherever they appear. docs/ARTIFACTS.md and docs/CLAIMS.md describe the scan.
+- **Why:** an independent check of commit 3f53c53 on 2026-12-23 confirmed each form by running the gate. No results document used any of these forms.
+- **Support:** the regression tests in `tests/test_gate_mutations.py` (`test_g10_fails_on_a_number_a_stand_in_would_have_hidden`) and DECISIONS.md D-078.

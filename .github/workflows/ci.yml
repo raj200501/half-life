@@ -19,7 +19,8 @@ concurrency:
 
 jobs:
   # Gate G3 (tools/ship_check.py) parses this file and requires a job that runs `make ci`
-  # unconditionally, with its Python set from a matrix that lists 3.11 and 3.12 (D-075).
+  # unconditionally, with UV_PYTHON in the job's env set from a matrix that lists 3.11 and
+  # 3.12 and nothing else (D-075, D-077, D-078).
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 20

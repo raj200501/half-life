@@ -575,8 +575,35 @@ MAKE_CI_JOB_KEYS = frozenset(
 )
 MAKE_CI_STEP_KEYS = frozenset({"run", "name", "env", "timeout-minutes"})
 WORKFLOW_ENV_NAMES = frozenset({"UV_PYTHON"})
+# D-078: what GitHub accepts that PyYAML reads differently, and the rest of the job's shape.
+GITHUB_JOB_ID_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+RUNNER_LABELS = frozenset({"ubuntu-latest", "ubuntu-24.04", "ubuntu-22.04"})
+STRATEGY_KEYS = frozenset({"fail-fast", "matrix"})
 TRIGGER_FILTERS = ("paths", "paths-ignore", "branches-ignore", "tags", "tags-ignore", "types")
 MAKE_TARGET_RE = re.compile(r"make [a-z][a-z0-9-]*")
+
+
+class _WorkflowLoader(yaml.SafeLoader):
+    """PyYAML's safe loader, refusing duplicate keys and merge keys (``<<``), which PyYAML
+    accepts but GitHub rejects or reads differently (D-078)."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen: list[object] = []
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge":
+                raise yaml.constructor.ConstructorError(
+                    None,
+                    None,
+                    "found a merge key (<<), which GitHub does not read",
+                    key_node.start_mark,
+                )
+            key = self.construct_object(key_node, deep=True)
+            if key in seen:
+                raise yaml.constructor.ConstructorError(
+                    None, None, f"found the duplicate key {key!r}", key_node.start_mark
+                )
+            seen.append(key)
+        return super().construct_mapping(node, deep=deep)
 
 
 def _workflow_expr(value: object) -> str:
@@ -605,11 +632,10 @@ def _trigger_runs_for_main(config: object) -> bool:
     if not isinstance(config, dict) or any(key in config for key in TRIGGER_FILTERS):
         return False
     branches = config.get("branches")
-    return (
-        branches is None
-        or branches == "main"
-        or (isinstance(branches, list) and "main" in branches)
-    )
+    if isinstance(branches, list):
+        # a later negated pattern such as "!main" excludes main again (D-078)
+        return "main" in branches and not any(str(b).startswith("!") for b in branches)
+    return branches is None or branches == "main"
 
 
 def _action(step: dict[Any, Any]) -> str:
@@ -644,9 +670,10 @@ def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: object) -> li
 
     The job must run unconditionally on a matrix whose python-version list names 3.11
     and 3.12, and every Python setting that reaches the make ci step must come from
-    ``matrix.python-version`` (review 6 B2, D-075). Nothing in the job may skip, replace,
-    or change the step: the job, the step, their env, and the steps before it are held to
-    short lists of keys (D-077).
+    ``matrix.python-version`` through the job's ``UV_PYTHON`` (review 6 B2, D-075, D-078).
+    Nothing in the job may skip, replace, or change the step: the job, its strategy and
+    matrix, the step, their env, and the steps before it are held to short lists of keys
+    (D-077, D-078).
     """
     problems: list[str] = []
     steps = job["steps"]
@@ -656,13 +683,13 @@ def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: object) -> li
     ):
         if "if" in block:
             problems.append(f"the {where} has an 'if' condition")
-        if block.get("continue-on-error", False) is not False:
+        if "continue-on-error" in block:  # any value: GitHub reads `no` as a string (D-078)
             problems.append(f"the {where} sets continue-on-error")
         extra = {str(key) for key in block} - keys - {"if", "continue-on-error"}
         problems += [f"the {where} sets {key!r}" for key in sorted(extra)]
     runs_on = job.get("runs-on")
-    if not isinstance(runs_on, str) or "${{" in runs_on:
-        problems.append("the job's runs-on is not a plain string")
+    if not (isinstance(runs_on, str) and runs_on in RUNNER_LABELS):
+        problems.append("the job's runs-on is not a GitHub-hosted Ubuntu runner label")
     for where, env in (
         ("workflow", top_env),
         ("job", job.get("env")),
@@ -676,7 +703,15 @@ def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: object) -> li
         found = _setup_step_problem(position, raw)
         if found:
             problems.append(found)
-    matrix = _mapping(_mapping(job.get("strategy")).get("matrix"))
+    strategy = _mapping(job.get("strategy"))
+    problems += [
+        f"the strategy sets {key!r}" for key in sorted({str(k) for k in strategy} - STRATEGY_KEYS)
+    ]
+    matrix = _mapping(strategy.get("matrix"))
+    # python-version only: exclude matches partially and include adds legs (D-078)
+    problems += [
+        f"the matrix sets {key!r}" for key in sorted({str(k) for k in matrix} - {"python-version"})
+    ]
     versions = matrix.get("python-version")
     if not isinstance(versions, list) or not all(isinstance(v, str) for v in versions):
         problems.append("no matrix python-version list of quoted versions")
@@ -684,34 +719,23 @@ def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: object) -> li
     for version in ("3.11", "3.12"):
         if version not in versions:
             problems.append(f"Python {version} not in matrix")
-    excludes = matrix.get("exclude", [])
-    if not isinstance(excludes, list) or any(
-        not isinstance(entry, dict) or "python-version" in entry for entry in excludes
-    ):
-        problems.append("the matrix excludes a python-version")
     settings: list[object] = []
     if "UV_PYTHON" in _mapping(top_env):
-        settings.append(top_env["UV_PYTHON"])
+        settings.append(_mapping(top_env)["UV_PYTHON"])
     job_env = _mapping(job.get("env"))
+    # make setup runs uv, which reads UV_PYTHON and otherwise .python-version, so only the
+    # job's UV_PYTHON binds every step's Python to the matrix (D-078)
     bound = "UV_PYTHON" in job_env and _workflow_expr(job_env["UV_PYTHON"]) == MATRIX_PYTHON
     if "UV_PYTHON" in job_env:
         settings.append(job_env["UV_PYTHON"])
-    for position, raw in enumerate(steps):
+    for raw in steps:
         step = _mapping(raw)
         step_env = _mapping(step.get("env"))
         if "UV_PYTHON" in step_env:
             settings.append(step_env["UV_PYTHON"])
-            if position == index and _workflow_expr(step_env["UV_PYTHON"]) == MATRIX_PYTHON:
-                bound = True
         given = _mapping(step.get("with"))
         if "python-version" in given:
             settings.append(given["python-version"])
-            if (
-                position < index
-                and _action(step) in SETUP_PYTHON_ACTIONS
-                and _workflow_expr(given["python-version"]) == MATRIX_PYTHON
-            ):
-                bound = True
     others = sorted({str(v) for v in settings if _workflow_expr(v) != MATRIX_PYTHON})
     if others:
         problems.append(f"a Python setting names {others[0]!r}, not the matrix version")
@@ -725,14 +749,14 @@ def workflow_problems(clone: Path) -> list[str]:
 
     The workflow is parsed as YAML, and a job passes only if it runs a ``make ci`` step
     with its Python bound to a matrix that names both versions (``make_ci_job_problems``);
-    the workflow must run on a push or pull_request for main and set no defaults
-    (review 6 B2, D-075, D-077).
+    the workflow must run on a push or pull_request for main, set no defaults, and parse
+    the same way on GitHub (review 6 B2, D-075, D-077, D-078).
     """
     path = clone / ".github" / "workflows" / "ci.yml"
     if not path.is_file():
         return ["missing .github/workflows/ci.yml"]
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        data = yaml.load(path.read_text(encoding="utf-8"), Loader=_WorkflowLoader)
     except (yaml.YAMLError, UnicodeDecodeError) as exc:
         return [f"ci.yml is not valid YAML ({type(exc).__name__})"]
     if not isinstance(data, dict):
@@ -746,6 +770,9 @@ def workflow_problems(clone: Path) -> list[str]:
         problems.append("no push or pull_request trigger runs for main")
     if "defaults" in data:
         problems.append("the workflow sets defaults")
+    for job_id in _mapping(data.get("jobs")):
+        if not (isinstance(job_id, str) and GITHUB_JOB_ID_RE.fullmatch(job_id)):
+            problems.append(f"job id {job_id!r} is not a valid GitHub job id")
     candidates: list[list[str]] = []
     for job in _mapping(data.get("jobs")).values():
         steps = _mapping(job).get("steps")
@@ -2445,28 +2472,69 @@ ATTR = r"\b(?:alt|title|aria-label)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')"
 
 
 def render(text):
-    return cmarkgfm.github_flavored_markdown_to_html(text, options=Options.CMARK_OPT_UNSAFE)
+    options = Options.CMARK_OPT_UNSAFE | Options.CMARK_OPT_FOOTNOTES
+    return cmarkgfm.github_flavored_markdown_to_html(text, options=options)
 
 
-def stand_in(k):
+def stand_in(k, ascii_digits):
+    # The first character keeps the class of what it replaces (D-078): an ASCII digit for
+    # ASCII digits, a non-ASCII letter for other numerals, so the probe parses like the
+    # document: neither can start a tag, an attribute, or a declaration.
     letters, k = "", k + 1
     while k:
         k, r = divmod(k - 1, 26)
         letters = chr(97 + r) + letters
-    return "zqj" + letters + "jqz"
+    return ("9" if ascii_digits else "\u00e9") + "zqj" + letters + "jqz"
+
+
+def core(token):
+    return token[1:]
 
 
 def drawn_problem(rel, rendered):
     for m in re.finditer(r'<pre lang="([^"]*)"[^>]*>(.*?)</pre>', rendered, re.S):
         lang = m.group(1).strip().lower()
         body = html.unescape(re.sub(r"<[^>]+>", "", m.group(2)))
-        if lang in DRAWN and any(ch.isnumeric() for ch in body):
+        codes = re.findall(r"#([A-Za-z][A-Za-z0-9]*);", body) if lang == "mermaid" else []
+        decoded = "".join(html.unescape("&" + code + ";") for code in codes)
+        if lang in DRAWN and any(ch.isnumeric() for ch in body + decoded):
             what = "mermaid diagram" if lang == "mermaid" else lang + " block"
             return rel + ": a number inside a rendered " + what + " escapes claimcheck"
     return None
 
 
-def masked_problem(rel, text):
+def markup_spans(masked):
+    # Spans claimcheck exempts as link targets, link definitions, or HTML tags (D-078).
+    spans = list(claimcheck._tag_spans(masked))
+    spans += [m.span("target") for m in claimcheck.LINK_TARGET_RE.finditer(masked)]
+    spans += [m.span("target") for m in claimcheck.LINK_DEF_RE.finditer(masked)]
+    return spans
+
+
+# A heading tag that opens a block: after optional blockquote and list markers, the
+# line starts with <hN or </hN followed by a space, a tab, ">", "/>", or the line's end.
+HEADING_BLOCK = re.compile(
+    r"^(?:[ ]{0,3}(?:>[ ]?|[-*+][ \t]+|[0-9]{1,9}[.)][ \t]+))*[ ]{0,3}</?[Hh]([1-6])(?=[ \t>]|/>|$)"
+)
+
+
+def kept_positions(line):
+    # Digits that keep their structural role (D-078): an ordered-list marker, which
+    # claimcheck exempts, and the digit of an h1 to h6 tag that opens an HTML block, the
+    # only tag names with a digit that change how GitHub parses the lines after them.
+    # Any other digit in a tag name gets a stand-in that keeps the name valid.
+    kept = set()
+    marker = claimcheck.LIST_NUM_RE.match(line)
+    after = line[marker.end() : marker.end() + 1] if marker else ""
+    if marker and marker.group("num").isascii() and after in ("", " ", "	"):
+        kept.update(range(*marker.span("num")))  # only a marker GitHub reads as one
+    heading = HEADING_BLOCK.match(line)
+    if heading:
+        kept.update(range(*heading.span(1)))
+    return kept
+
+
+def probe_problem(rel, text):
     markup = claimcheck.scan_markup(text, rel)
     values = {}
     for k in range(0, len(markup.markers) - 1, 2):
@@ -2475,33 +2543,62 @@ def masked_problem(rel, text):
             values.setdefault(line_a, []).append((opened, closing))
     where, lines = {}, []
     for i, (line, masked) in enumerate(zip(markup.lines, markup.masked)):
-        spans, out, j = values.get(i, []), [], 0
+        spans, structural = values.get(i, []), markup_spans(masked)
+        kept = kept_positions(line)
+
+        def kind(j):
+            if j >= len(line) or line[j].isspace() or any(a <= j < b for a, b in spans):
+                return None
+            if masked[j] == " ":
+                return "code"
+            if any(a <= j < b for a, b in structural):
+                return "a link or HTML tag"
+            return None
+
+        out, j = [], 0
         while j < len(line):
-            hidden = masked[j] == " " and not line[j].isspace()
-            hidden = hidden and not any(a <= j < b for a, b in spans)
-            entity = claimcheck.ENTITY_RE.match(line, j) if hidden else None
-            if (
-                entity
-                and masked[j : entity.end()].isspace()
-                and any(ch.isnumeric() for ch in html.unescape(entity.group()))
-            ):
-                end = entity.end()
-            elif hidden and line[j].isnumeric():
-                end = j + 1
-                while end < len(line) and masked[end] == " ":
-                    if line[end].isnumeric() or (
-                        line[end] in ".," and line[end + 1 : end + 2].isnumeric()
-                    ):
-                        end += 1
-                    else:
-                        break
-            else:
+            found = kind(j)
+            entity = claimcheck.ENTITY_RE.match(line, j) if found else None
+            if entity and all(kind(x) for x in range(j, entity.end())):
+                shown = html.unescape(entity.group())
+                if any(ch.isnumeric() for ch in shown):
+                    token = stand_in(len(where), shown.isascii() and shown.isdigit())
+                    where[core(token)] = (i + 1, entity.group(), found)
+                    out.append(token)
+                else:
+                    out.append(entity.group())
+                j = entity.end()
+                continue
+            if not found or not line[j].isnumeric() or j in kept:
                 out.append(line[j])
                 j += 1
                 continue
-            token = stand_in(len(where))
-            where[token] = (i + 1, line[j:end])
-            out.append(token)
+            end = j + 1
+            while end < len(line) and kind(end) and end not in kept:
+                if line[end].isnumeric() or (
+                    line[end] in ".," and line[end + 1 : end + 2].isnumeric()
+                ):
+                    end += 1
+                else:
+                    break
+            run, pos = line[j:end], j
+            while pos < end:
+                if not line[pos].isnumeric():
+                    out.append(line[pos])
+                    pos += 1
+                    continue
+                ascii_digits = line[pos] in "0123456789"
+                stop = pos
+                while (
+                    stop < end
+                    and line[stop].isnumeric()
+                    and (line[stop] in "0123456789") == ascii_digits
+                ):
+                    stop += 1
+                token = stand_in(len(where), ascii_digits)
+                where[core(token)] = (i + 1, run, found)
+                out.append(token)
+                pos = stop
             j = end
         lines.append("".join(out))
     if not where:
@@ -2511,13 +2608,15 @@ def masked_problem(rel, text):
     probe = re.sub(r"\$<code>([^<]*)</code>\$", r" \1 ", probe)
     probe = re.sub(r"<pre\b.*?</pre>", " ", probe, flags=re.S | re.I)
     probe = re.sub(r"<code\b.*?</code>", " ", probe, flags=re.S | re.I)
-    shown = html.unescape(re.sub(r"<[^>]+>", " ", probe))
+    # what a browser hides as markup: "<" then a letter, "/", "!", or "?" (HTML parsing);
+    # "<" before anything else, such as a digit, is text (D-078)
+    shown = html.unescape(re.sub(r"<[A-Za-z/!?][^>]*>", " ", probe))
     for attr in re.finditer(ATTR, probe, re.I):
         shown += " " + html.unescape(attr.group(1) or attr.group(2) or "")
-    for token, (number, digits) in where.items():
+    for token, (number, digits, found) in where.items():
         if token in shown:
-            return "%s:%d: GitHub shows %r as text, but claimcheck reads it as code" % (
-                rel, number, digits
+            return "%s:%d: GitHub shows %r as text, but claimcheck reads it as %s" % (
+                rel, number, digits, found
             )
     return None
 
@@ -2528,7 +2627,7 @@ problems = []
 for rel in claimcheck.document_set(root, manifest):
     if (root / rel).is_file():
         text = (root / rel).read_text(encoding="utf-8")
-        for problem in (drawn_problem(rel, render(text)), masked_problem(rel, text)):
+        for problem in (drawn_problem(rel, render(text)), probe_problem(rel, text)):
             if problem:
                 problems.append(problem)
 print("HALFLIFE-RENDER " + json.dumps(problems))

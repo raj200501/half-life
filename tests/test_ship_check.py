@@ -17,6 +17,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -249,7 +250,7 @@ def _edit(*pairs: tuple[str, str]) -> str:
                     '        exclude:\n          - python-version: "3.11"\n',
                 )
             ),
-            "the matrix excludes a python-version",
+            "the matrix sets 'exclude'",
         ),
         (
             _edit(('python-version: ["3.11", "3.12"]', "python-version: [3.11, 3.12]")),
@@ -347,7 +348,7 @@ def _edit(*pairs: tuple[str, str]) -> str:
                     "${{ matrix.python-version == '3.11' && 'none' || 'ubuntu-latest' }}",
                 )
             ),
-            "the job's runs-on is not a plain string",
+            "the job's runs-on is not a GitHub-hosted Ubuntu runner label",
         ),
         (
             _edit(
@@ -358,6 +359,77 @@ def _edit(*pairs: tuple[str, str]) -> str:
                 )
             ),
             "no push or pull_request trigger runs for main",
+        ),
+        # D-078: forms an independent check found, each confirmed by running the gate
+        (
+            _edit(
+                (
+                    "    branches: [main]\n  pull_request:\n    branches: [main]\n",
+                    '    branches: [main, "!main"]\n'
+                    '  pull_request:\n    branches: [main, "!main"]\n',
+                )
+            ),
+            "no push or pull_request trigger runs for main",
+        ),
+        (
+            _edit(
+                (
+                    '        python-version: ["3.11", "3.12"]\n',
+                    '        python-version: ["3.11", "3.12"]\n        lane: [full]\n'
+                    "        exclude:\n          - lane: full\n",
+                )
+            ),
+            "the matrix sets 'lane'",
+        ),
+        (
+            _edit(
+                (
+                    '        python-version: ["3.11", "3.12"]\n',
+                    '        python-version: ["3.11", "3.12"]\n'
+                    '        include:\n          - python-version: "3.10"\n',
+                )
+            ),
+            "the matrix sets 'include'",
+        ),
+        (
+            _edit(("      fail-fast: false\n", "      fail-fast: false\n      max-parallel: 1\n")),
+            "the strategy sets 'max-parallel'",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + "        continue-on-error: no\n")),
+            "the make ci step sets continue-on-error",
+        ),
+        (
+            _edit(("  ci:\n    runs-on: ubuntu-latest", "  ci:\n    runs-on: ubuntu-lastest")),
+            "the job's runs-on is not a GitHub-hosted Ubuntu runner label",
+        ),
+        (
+            _edit(("  ci:\n    runs-on:", '  "ci on 3.11 and 3.12":\n    runs-on:')),
+            "job id 'ci on 3.11 and 3.12' is not a valid GitHub job id",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + "    steps:\n      - run: make test\n")),
+            "ci.yml is not valid YAML (ConstructorError)",
+        ),
+        (
+            _edit(
+                (
+                    "  ci:\n    runs-on:",
+                    "  ci:\n    <<: {strategy: {matrix: {lane: [x]}}}\n    runs-on:",
+                )
+            ),
+            "ci.yml is not valid YAML (ConstructorError)",
+        ),
+        # setup-python alone: make setup runs uv, which reads .python-version (3.12)
+        (
+            _edit((MATRIX_ENV, "")).replace("    env:\n    steps:", "    steps:", 1),
+            "the make ci step's Python is not set from matrix.python-version",
+        ),
+        (
+            _edit((MATRIX_ENV, ""))
+            .replace("    env:\n    steps:", "    steps:", 1)
+            .replace(MAKE_CI, MAKE_CI + f"        env:\n          UV_PYTHON: {MATRIX}\n", 1),
+            "the make ci step's Python is not set from matrix.python-version",
         ),
     ],
 )
@@ -382,6 +454,7 @@ def test_workflow_problems_catch_each_way_to_skip_python_311(
         ({"tags": ["v*"]}, False),
         ({"branches-ignore": ["dev"]}, False),
         ({"types": ["labeled"]}, False),
+        ({"branches": ["main", "!main"]}, False),  # D-078: a later negation excludes main
         ("main", False),
     ],
 )
@@ -402,14 +475,28 @@ def test_workflow_problems_accept_the_list_and_string_trigger_forms(tmp_path: Pa
         assert sc.workflow_problems(tmp_path) == []
 
 
-def test_workflow_problems_accept_a_setup_step_binding(tmp_path: Path) -> None:
-    """setup-uv's python-version alone binds the Python when the job sets no UV_PYTHON."""
+def test_workflow_problems_bind_the_python_only_through_the_job_env(tmp_path: Path) -> None:
+    """D-078: make setup runs uv, which reads UV_PYTHON and otherwise .python-version, so
+    only the job's UV_PYTHON binds make ci to the matrix; a setup step's python-version
+    alone leaves both legs on 3.12."""
     wf = tmp_path / ".github" / "workflows" / "ci.yml"
     wf.parent.mkdir(parents=True)
     wf.write_text(
         _edit((MATRIX_ENV, "")).replace("    env:\n    steps:", "    steps:", 1), encoding="utf-8"
     )
+    assert sc.workflow_problems(tmp_path) == [
+        "the make ci step's Python is not set from matrix.python-version"
+    ]
+    wf.write_text(CI_YML, encoding="utf-8")
     assert sc.workflow_problems(tmp_path) == []
+
+
+def test_workflow_loader_refuses_what_github_reads_differently() -> None:
+    """D-078: duplicate keys and merge keys load in PyYAML but not as GitHub reads them."""
+    assert yaml.load("a: 1\nb: [2]\n", Loader=sc._WorkflowLoader) == {"a": 1, "b": [2]}
+    for text in ("a: 1\na: 2\n", "base: &b {x: 1}\nuse:\n  <<: *b\n"):
+        with pytest.raises(yaml.constructor.ConstructorError):
+            yaml.load(text, Loader=sc._WorkflowLoader)
 
 
 # ------------------------------------------------------------- G5

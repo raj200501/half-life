@@ -4179,6 +4179,8 @@ FULL_WIDTH = "\uff10.\uff19\uff11\uff12"
         # every numeral, not only ASCII digits
         (f"```mermaid\nflowchart LR\n  a[precision {FULL_WIDTH}] --> b\n```\n", "mermaid diagram"),
         ("```mermaid\nflowchart LR\n  a[x\u00b2] --> b\n```\n", "mermaid diagram"),
+        # D-078: mermaid draws an entity code such as #half; as the character it names
+        ("```mermaid\nflowchart LR\n  a[precision #half;] --> b\n```\n", "mermaid diagram"),
     ],
 )
 def test_g10_fails_on_a_number_inside_a_drawn_block(tmp_path: Path, body: str, what: str) -> None:
@@ -4226,6 +4228,102 @@ def test_g10_fails_on_a_number_github_shows_but_claimcheck_masks(
     assert result.evidence == (
         f"{doc}:{line}: GitHub shows '0.912' as text, but claimcheck reads it as code"
     )
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "shown", "kind"),
+    [
+        # D-078: a stand-in keeps the class of what it replaces, so "<0.912>" stays text
+        ("Precision \\`<0.912>\\` on fresh cases.\n", 3, "0.912", "code"),
+        (
+            "Checked again on fresh cases.\n    ~~~\n    They reached precision <0.912>.\n"
+            "    ~~~\n",
+            5,
+            "0.912",
+            "code",
+        ),
+        # list markers and block-opening heading tags keep their digits, so a list item or
+        # a heading GitHub shows still breaks the comment or the fence it sits in
+        (
+            "The pilot finished. <!-- draft notes:\n1. Fresh-case precision was 0.912.\n-->\n",
+            4,
+            "0.912",
+            "code",
+        ),
+        (
+            "Results below. <!-- old draft:\n1) Fresh-case precision was 0.912.\n-->\n",
+            4,
+            "0.912",
+            "code",
+        ),
+        (
+            "Checked again on fresh cases.\n    ```\n1. Fresh-case precision was 0.912.\n    ```\n",
+            5,
+            "0.912",
+            "code",
+        ),
+        (
+            "The pilot finished. <!-- draft notes:\n<h2>Fresh-case precision 0.912</h2>\n-->\n",
+            4,
+            "0.912",
+            "code",
+        ),
+        # any other digit, in a tag name or a marker GitHub does not read as one, is marked
+        (
+            "Checked again on fresh cases.\n    ~~~\n    See <h37!> here.\n    ~~~\n",
+            5,
+            "37",
+            "code",
+        ),
+        (
+            "Checked again on fresh cases.\n    ~~~\n\uff13\uff17. sessions\n    ~~~\n",
+            5,
+            "\uff13\uff17",
+            "code",
+        ),
+        # spans claimcheck exempts as link targets, definitions, or tags but GitHub shows
+        (
+            "Sessions were excluded for timeouts.[^why]\n\n[^why]: 37 sessions hit the turn cap.\n",
+            5,
+            "37",
+            "a link or HTML tag",
+        ),
+        ("The headline result follows\n[precision]: 0.912\n", 4, "0.912", "a link or HTML tag"),
+        ("[note]: 0.912 was the fresh-case precision.\n", 3, "0.912", "a link or HTML tag"),
+        ("Fresh-case precision was ](0.912) overall.\n", 3, "0.912", "a link or HTML tag"),
+        ("Fresh-case precision <b\u00a0x=0.912> overall.\n", 3, "0.912", "a link or HTML tag"),
+        ("Fresh-case precision <b x\u00bd=0.912> overall.\n", 3, "\u00bd", "a link or HTML tag"),
+    ],
+)
+def test_g10_fails_on_a_number_a_stand_in_would_have_hidden(
+    tmp_path: Path, body: str, line: int, shown: str, kind: str
+) -> None:
+    """D-078: forms an independent check found at 3f53c53, each confirmed by running the gate."""
+    write_files(tmp_path, {"README.md": f"# t\n\n{body}", "docs/REPORT.md": "# r\n"})
+    run_git(tmp_path, "init", "-q")
+    result = evaluate(10, context(tmp_path, setup=True))
+    assert not result.passed
+    assert result.evidence == (
+        f"README.md:{line}: GitHub shows {shown!r} as text, but claimcheck reads it as {kind}"
+    )
+
+
+def test_g10_render_scan_keeps_markup_github_hides(tmp_path: Path) -> None:
+    """D-078: numerals in tags, link targets, and definitions that GitHub hides pass, and so
+    do ordered-list markers and heading tags, because each stand-in keeps the parse."""
+    readme = (
+        '# t\n\n<h2 align="center">Results</h2>\n\n'
+        '<img src="docs/figures/headline.svg" width="720" alt="headline figure">\n\n'
+        "<table><tr><td colspan=2>x</td></tr></table>\n\n"
+        "A heading tag <h3>like this</h3> inline.\n\n"
+        "[report](docs/REPORT.md#5-results) and [ref][r1]\n\n"
+        "[r1]: https://example.com/a/12\n\n"
+        "Steps:\n\n1. First.\n2. Second.\n\n"
+        "<div>\n~~~\nSee <div 0.912> here.\n~~~\n</div>\n"
+    )
+    write_files(tmp_path, {"README.md": readme, "docs/REPORT.md": "# r\n"})
+    run_git(tmp_path, "init", "-q")
+    assert sc.rendered_number_problem(context(tmp_path, setup=True)) is None
 
 
 @pytest.mark.parametrize("entity", ["&half;", "&#xBD;", "&frac12;", "&#189;"])
