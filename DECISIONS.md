@@ -456,3 +456,31 @@ Round 2 of the release polish follows research on what senior engineers and inve
 2. Key results opens with a proof-points table whose values are existing claim markers, each with a scope label and a link to its artifact. How it works uses one top-to-bottom Mermaid diagram with accessibility text and no digits. The audience table becomes the router at the top of "Use it on your own agent or benchmark", one IMPORTANT alert gathers the guard's fail-open facts next to its install snippet, and a "Status and next steps" section with dated milestones follows it. No claim changes substance, so CORRECTIONS.md gets an entry only where a sentence's claim changes.
 3. outbound/one-pager.md follows an investor outline (purpose, problem, why now, what exists, proof points linked to artifacts, what is new, alternatives, who, status and limits, next steps, what would help, try it); owner notes are HTML comments, the draft label stays, and nothing is sent (rule 8). docs/MITIGATIONS.md gains a sequence diagram of one guard decision, including the fail-open branch; docs/README.md gains a start-here line; tests/test_doc_links.py checks every relative link and anchor in the reader-facing documents.
 4. Not done, and why: badges, animations, screenshots, logos, and new images (G10 allows only the generated figures); test counts, coverage, and gate tallies (no claim ids, and they would be hand-typed numbers); a committed social preview image (it is prepared outside the repository for Raj to upload in the repository settings, with no result numbers); and rewriting the authorship of the eighteen bootstrap commits of 2026-10-23 (it would need a force-push to main, and it would change every later commit id, including the preregistration's freeze commit 084bed1 and the commit ids banked in artifacts).
+
+## D-075 2026-12-23: review 6's two gate gaps, closed in `tools/ship_check.py` (recorded before acting, no E1 data)
+
+Review 6 (BLOCK at 22648cb) found two ways a gate could pass while its property was false. `src/` stays frozen for E1, so both fixes live in the ship check.
+
+1. G10 (B1). claimcheck decides what is code with a line parser that disagrees with GitHub's renderer in some forms: a fence-like line indented after a paragraph line, fence-like lines or backticks inside an HTML block, and backslash-escaped backticks. The D-067 diagram scan read only ASCII digits, and only in mermaid blocks. G10 gains a render scan that runs in the clone's environment with the clone's claimcheck:
+   - For every results document in claimcheck's own document set, each numeral (any character that `str.isnumeric` accepts) that claimcheck's `scan_markup` blanks outside a claim value is replaced by a stand-in made of letters. The document is rendered with cmark-gfm, the renderer report-check uses. HTML comments, code blocks, and code spans are dropped, except an inline span written as `` $`...`$ ``, which GitHub draws as math. Any stand-in left in the remaining text fails G10 and names its line, so a number GitHub shows as text can no longer pass as code.
+   - Any numeral inside a rendered mermaid, math, geojson, topojson, or stl block fails G10, because GitHub draws these as diagrams, formulas, maps, or models that no claim marker can reach. This extends D-067 from ASCII digits in mermaid blocks to every numeral in every such block.
+   - Numbers that GitHub shows inside code blocks and code spans stay outside claimcheck and with the reviewer, as docs/CLAIMS.md says.
+   - Mutation tests cover each form review 6 named, plus the escaped-backtick and dollar-math forms.
+2. G3 (B2). G3 parses ci.yml as YAML. It passes only if the workflow runs on push or pull_request and some job runs a step whose `run` is exactly `make ci`, where:
+   - neither the job nor that step has an `if` or a `continue-on-error`;
+   - the job's `strategy.matrix.python-version` is a list of quoted versions that includes 3.11 and 3.12, with no `exclude` entry that names python-version;
+   - the job's Python is bound to `${{ matrix.python-version }}`, through the job's `UV_PYTHON` or the `python-version` of an astral-sh/setup-uv or actions/setup-python step before it;
+   - no other `UV_PYTHON` or `python-version` setting in that job, or `UV_PYTHON` in the workflow's top-level env, names anything else.
+
+   Mutation tests cover the three edits review 6 named and each condition above. The ci.yml comment that asked to keep the job first is replaced.
+3. Neither change touches `src/`, `designs/`, or `prereg/`, and both tighten a gate (rule 13). README.md's sentence on what claimcheck checks is narrowed to what it does, with an entry in CORRECTIONS.md.
+
+## D-076 2026-12-23: the E1 pause is not a stop (recorded before acting, no E1 data)
+
+Section 6 of prereg/0001-e1.md allows stopping for cause only: a usage-cap stop, a harness defect, or the disk floor. E1 ran one session from 05d4b2c on 2026-11-12. The build then ended to save usage (Raj's wrap-up, 37465c9), and the cloud container was later replaced.
+
+Interpretation (review 6, non-blocking item 4): this is a pause, not a stop.
+- No planned session was dropped and no outcome was read. Amendment 2's no-interim-analysis rule held, and the checkpoint archives under `artifacts/e1/raw/` stay unopened.
+- E1 resumes with the same plans, models, and settings through docs/E1_RUNBOOK.md.
+- Neither the pause nor the machine change at resumption is in the preregistration. When E1 is analyzed, docs/REPORT.md lists both as deviations beside the amendments.
+- When E1 resumes, DECISIONS.md records the new machine's CPU model, core count, and llama-cpp-python version (uv.lock pins 0.3.36).
