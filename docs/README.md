@@ -1,6 +1,12 @@
 # docs/
 
-A map of this folder, grouped by purpose. The repository's [README](../README.md) is the place to start.
+**Start here**, by what you came to do (the repository's [README](../README.md) has the overview):
+
+- **Guard a project:** [MITIGATIONS.md](MITIGATIONS.md), to install the policy guard and the other mitigations and see what each does not do.
+- **Evaluate a model or agent:** [BENCH_GUIDE.md](BENCH_GUIDE.md), to run your own model on half-life-bench through the study's harness, or, for Claude Code itself, the headless driver in [E2_RUNBOOK.md](E2_RUNBOOK.md) (exploratory; not yet run inside a live Claude Code session).
+- **Check the science:** [REPORT.md](REPORT.md) for the method, results, and limitations, and [prereg/](../prereg/) for the preregistrations.
+
+The rest of this page maps the folder, grouped by purpose.
 
 ## Results and method
 

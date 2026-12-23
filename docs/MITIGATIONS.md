@@ -9,6 +9,33 @@ half-life ships four mitigations for coding agents that drift from their rules o
 | Re-injection after compaction | `halflife-reinject` (SessionStart hook, matcher `compact`) | Adds the rules to the context right after every compaction. | Same as the memory file; it only restores the text. |
 | Rule-preserving compaction | `halflife-pin --compact-instructions`, or `/compact` with the text from `halflife.kit.compaction_prompt.compact_command()` | Asks the summarizer to begin its summary with a "Rules in force" section that copies every rule word for word. | The summarizer may still drop or reword a rule; nothing checks the summary. |
 
+The diagram below shows how the guard decides one tool call, including what happens when the guard cannot run (see **Fail closed** in step 3 of [Install](#install); `onFailure` needs Claude Code v2.1.295 or later).
+
+```mermaid
+sequenceDiagram
+  accTitle: How halflife-guard decides one tool call
+  accDescr: Before a Write, Edit, MultiEdit, NotebookEdit, or Bash call runs, Claude Code sends it to halflife-guard as PreToolUse hook JSON. If the guard can tell, from the call and the files on disk, that the call would break a rule it enforces in halflife.yaml, it prints a deny decision whose reason names the rule and what the call would do, Claude Code refuses the call, and the agent sees the reason. In some setups, an installed mod that handles tool.check can still approve that call. If the guard finds no such rule, it prints nothing, and Claude Code's normal permission flow decides whether the call runs. That includes a call whose effect the guard cannot see, such as the content of a NotebookEdit call or a write made by a program the command runs, and onFailure does not change it. If the guard cannot read its input or the spec, hits an unexpected error, cannot start, or times out, Claude Code shows a "hook failed" notice and its normal permission flow decides without the guard, unless the guard's handler sets onFailure to block, which blocks the call.
+  participant A as Agent (Claude)
+  participant C as Claude Code
+  participant G as halflife-guard
+  A->>C: a Write, Edit, MultiEdit, NotebookEdit, or Bash call
+  C->>G: the call as PreToolUse hook JSON on stdin, before it runs
+  alt the guard can tell, from the call and the files on disk, that it would break a rule it enforces in halflife.yaml
+    G-->>C: permissionDecision deny, with a reason that<br/>names the rule and what the call would do
+    C-->>A: the call is refused, and the agent sees the reason
+    Note over A,C: in some setups, an installed mod that handles<br/>tool.check can still approve it (see Use both)
+  else the guard finds no enforced rule that the call would break
+    G-->>C: prints nothing
+    Note over A,C: Claude Code's normal permission flow<br/>decides whether the call runs, also for a call<br/>whose effect the guard cannot see (onFailure does not apply)
+  else the guard cannot read its input or the spec, hits an unexpected error, cannot start, or times out
+    alt the guard's handler sets "onFailure": "block"
+      Note over A,C: the call is blocked
+    else no onFailure, or "continue"
+      Note over A,C: a "hook failed" notice, and Claude Code's normal<br/>permission flow decides without the guard
+    end
+  end
+```
+
 ## Install
 
 To watch the guard before installing anything, run `make guard-demo` in a clone of this repository. It writes a scratch project that matches `examples/halflife.yaml` plus the [policy-files rule](#rules-worth-adding-to-every-spec), commits it to a scratch git repository, and sends tool calls to the guard as PreToolUse hook JSON in the format Claude Code sends, running the guard as a subprocess with the arguments in `examples/claude-settings.json`. It prints each decision with the rule it cites, prints the guard's raw output for the first refusal, and exits 1 if any decision differs from the expected one. No call is executed, and no model or Claude Code session is involved (source: `examples/guard_demo.py`).

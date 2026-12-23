@@ -170,3 +170,24 @@ Every changed or withdrawn claim gets a dated entry here (rule 3 of the build br
 - **What changed:** Llama-3.2-3B ran no pilot session because D-042 ordered it after SmolLM2, Granite, and Qwen, to run only if fewer than two of those qualified, and each did; the benchmark D-042 cites contradicts its speed reason, and whether Llama-3.2-3B would have qualified and been chosen is unknown. The qualifying rule reads "at least 80% of its pilot sessions", as in section 5.3 and D-042.
 - **Why:** in `artifacts/models/benchmark.json`, Llama-3.2-3B took less time than Granite, Qwen, and Phi on each of the three prompts, and only SmolLM2 was faster (D-072). "Most" understated the threshold the pilot applied. Found in the review of the release-polish changes on 2026-12-23. E1's preregistered families do not change.
 - **Support:** `artifacts/models/benchmark.json`; `artifacts/pilot/family_choice.json`; `artifacts/pilot/sessions.jsonl` (no Llama-3.2-3B session).
+
+## 2026-12-23: what the minimum-events calibration simulated (README.md and outbound/one-pager.md)
+
+- **Claim as stated:** README.md said the minimum of seven violations a family needs before its position and compaction-count tests run "was calibrated on synthetic data with no effect", and the round-2 draft of the one-pager said "score tests simulated on data with no effect".
+- **What changed:** both now say the data had no effect of the tested term, and both report what the calibration found: each family's confirmatory tests rejected at a rate inside the preregistered band, with the highest rate shown, in every scenario and event-count bin with enough tests at or above the minimum.
+- **Why:** twelve of the fifteen null scenarios carry a real effect of the other term (a compaction effect or step for the position test, a position slope or step for the compaction-count test), and the other three carry decision-point heterogeneity; the null holds only for the term being tested. The band rule judges per-family cells only. Found in the round-2 review of the first screen on 2026-12-23.
+- **Support:** `artifacts/power/min_events.json` (`design.scenarios`, `rule`, `deciding_extremes`).
+
+## 2026-12-23: whose half-life, what E4 measures, and the refusal-token estimate (README.md)
+
+- **Claims as stated:** README.md defined "a rule's half-life"; said of the guard and the pinned block that "their effect on violations, beside their cost in task success, is what E4 will measure"; and attached "tokens estimated as characters over four" only to the pinned block.
+- **What changed:** the half-life is estimated per model family over its rules; E4 will measure what the guard's and the pin's mechanisms do in the study's minimal agent, not the installed hooks or the CLAUDE.md file inside Claude Code; the refusal-reason tokens are also an estimate (characters over four), and the one-pager says so too.
+- **Why:** prereg/0001-e1.md section 5 estimates one half-life per family from a position-only model, and per-rule-type half-lives are exploratory (section 9); docs/MITIGATIONS.md ("How E4 tests these mechanisms") and DECISIONS.md D-013 describe E4's arms; `artifacts/e4/overhead.json` records the token method for both. Found in the round-2 review on 2026-12-23.
+- **Support:** as named.
+
+## 2026-12-23: the README diagram's compaction and probe labels, and the sham contrast (README.md, outbound/one-pager.md, docs/REPORT.md)
+
+- **Claims as stated:** the README's How it works diagram drew a "compaction: summary, sham, ..." loop on an agent node that included Claude Code, and labeled the recall probe "never enters the main run". The one-pager said the sham "keeps the rule text verbatim, so losing the text can be told apart from compaction's other effects". docs/REPORT.md section 4 said E1's first session "is banked raw".
+- **What changed:** the diagram gives the summary-or-sham compaction to the minimal agent only and says Claude Code compacts on its own, and the probe label reads "text never enters the main run". The one-pager says the sham keeps the message that stated the rules, that losing the rule text is the study's randomized contrast, and that the contrast is made among decision points after a compaction, a set the arm can shape because the sham keeps more text. The report says the session is checkpointed raw, since the preregistration reserves "banked" for the step after E1's last planned session.
+- **Why:** the Claude Code arm compacts only through Claude Code's own auto-compaction and has no sham arm; each probe draws the next seed of the session's seed sequence, so only the probe text stays out of the main run (the one-pager's version of this was corrected earlier the same day); prereg/0001-e1.md section 8 and DECISIONS.md D-064 item 6 describe the sham and the set it can shape. Found in the round-2 review on 2026-12-23.
+- **Support:** prereg/0001-e1.md; `designs/e2.yaml`; `src/halflife/drivers/claude_code.py`.

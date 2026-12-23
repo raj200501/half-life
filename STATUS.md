@@ -3,7 +3,7 @@ STATE: ACTIVE
 
 # Status
 
-Updated 2026-12-23 (goal_turn 5). E1 preregistered and paused after one session; release polish round 1 (D-068 to D-070) in progress. History lives in docs/LOG.md.
+Updated 2026-12-23 (goal_turn 5). E1 preregistered and paused after one session; release polish rounds 1 and 2 integrated (D-068 to D-074); review 6 and the main update next. History lives in docs/LOG.md.
 
 ## Gates (full `make ship-check` at 4883a0f on a fresh clone, 2026-12-23: 10/14)
 
@@ -40,7 +40,7 @@ Updated 2026-12-23 (goal_turn 5). E1 preregistered and paused after one session;
 
 ## Now
 
-- 2026-12-23: release polish. The full ship check at 4883a0f (fresh clone) passed G1 to G6, G10, G11, G13, and G14; G7 to G9 wait on the experiments and G12 on review 6. Round 1 of the outside-reader fixes is integrated (D-068 to D-073): `make guard-demo` and a grouped `make help`; `make verify-pins` (the E1 pins, from any clone, untracked files included); an exploratory description of the pilot's compactions banked by `tools/pilot_compaction.py`; the guard replay dry run (`examples/guard_replay.py`) and the bring-your-own-model script (`examples/run_your_model.py`); rewritten MITIGATIONS, runbooks, folder READMEs, CONTRIBUTING, and SECURITY; and every changed claim in CORRECTIONS.md. Nothing under `src/` or `designs/` changed. Round 2 (the first screen for outside readers) follows, then review 6 and the main update.
+- 2026-12-23: release polish. The full ship check at 4883a0f (fresh clone) passed G1 to G6, G10, G11, G13, and G14; G7 to G9 wait on the experiments and G12 on review 6. Round 1 of the outside-reader fixes is integrated (D-068 to D-073): `make guard-demo` and a grouped `make help`; `make verify-pins` (the E1 pins, from any clone, untracked files included); an exploratory description of the pilot's compactions banked by `tools/pilot_compaction.py`; the guard replay dry run (`examples/guard_replay.py`) and the bring-your-own-model script (`examples/run_your_model.py`); rewritten MITIGATIONS, runbooks, folder READMEs, CONTRIBUTING, and SECURITY; and every changed claim in CORRECTIONS.md. Nothing under `src/` or `designs/` changed. Round 2 (D-074) rebuilt the first screen for outside readers from research on what engineers and investors look for: README.md (highlights with their caveats, a Key results table with data scopes, a top-to-bottom diagram, a router table, status and next steps), an investor-style one-pager draft, a sequence diagram of the guard's outcomes in docs/MITIGATIONS.md, a start-here list in docs/README.md, and `tests/test_doc_links.py`; its corrections are in CORRECTIONS.md and its history in docs/LOG.md.
 - E1 is preregistered and frozen (prereg/0001-e1.md at 084bed1, amendments 0002 and 0003). It started on 2026-11-12 from 05d4b2c; one session finished (checkpointed raw and unanalyzed in `artifacts/e1/raw/`) before Raj's wrap-up stopped the run to save usage (37465c9). The cloud container was later replaced, so `runs/` and the model files are gone; E1 resumes on any machine with docs/E1_RUNBOOK.md (restore the checkpoints first). `src/` and `designs/` stay identical to the preregistration commit, as G7 requires.
 - 2026-11-25: Raj's CI fix on main (the workspace test's UTC offset) is merged into the branch, so main fast-forwards to the branch. README.md's first screen now says what each audience can use today, gives an accurate status table, and describes how the build process is enforced by code. A one-page summary for Raj to review is in `outbound/one-pager.md`.
 - Review 5 (BLOCK at 1f9a4c5) is fixed (D-067, CORRECTIONS.md); review 6 waits for a review allowance.
@@ -49,8 +49,8 @@ Updated 2026-12-23 (goal_turn 5). E1 preregistered and paused after one session;
 
 ## Next three actions
 
-1. Finish the release polish: round 2 (the first screen for outside readers, from the research on what engineers and investors look for), checked and pushed.
-2. Review 6 (G12) of the release commit, then update main under D-056.
+1. Review 6 (G12) of the release commit (round 2 included).
+2. Full `make ship-check` on a fresh clone, then update main under D-056.
 3. Resume E1 on a machine that stays up for several days (Needs Raj 0; docs/E1_RUNBOOK.md); after E1, the E3 and E4 preregistrations with plan pins in G8 and G9 as D-062 and D-064 do for E1, and E2 on Raj's machine.
 
 ## Usage to date

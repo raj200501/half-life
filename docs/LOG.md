@@ -2,6 +2,14 @@
 
 History moved out of STATUS.md, newest first.
 
+## 2026-12-23: release polish, round 2 (D-074)
+
+- Research on what engineers and investors look for in a repository's first screen set the brief. Five builders worked on disjoint files (README.md, outbound/one-pager.md, docs/MITIGATIONS.md with docs/README.md, a new link test, and a social preview image kept outside the repository); five review lenses (an investor's cold read, a senior engineer, the brief's rules, facts, and rendering at desktop and phone widths) found 59 issues, skeptics kept 52, and fixers applied them.
+- README.md: a hook line, a link bar, five highlights with their caveats on the first screen (the hooks have not run in a live Claude Code session; the main study is paused with no data analyzed), one NOTE alert, a Key results table with each row's data scope and artifact, a top-to-bottom How it works diagram, a router table, Guard a Claude Code project and Measure your own agent, Status and next steps, and a Power limitation from the preregistration. Every table fits a phone column without sideways scrolling.
+- outbound/one-pager.md: an investor-style draft (problem, why now, what exists, proof points, what the design adds, alternatives, status and limits, next, asks), every result number a claim marker; longer than one page, so Raj may cut it before sending.
+- docs/MITIGATIONS.md gains a sequence diagram of what Claude Code does with each guard outcome, including the fail-open path; docs/README.md gains a start-here list by role; `tests/test_doc_links.py` renders each document with cmark-gfm and fails on a broken relative link or anchor; LICENSES/README.md explains the Apache-2.0 text.
+- Corrected: what the minimum-events calibration simulated, whose half-life is estimated, what E4 measures, the refusal-token estimate, the diagram's compaction and probe labels, and the one-pager's sham contrast (CORRECTIONS.md). Nothing under `src/` or `designs/` changed.
+
 ## 2026-12-23: release polish, round 1 (D-068 to D-073)
 
 - A six-lens audit for outside readers (an engineer's first five minutes, adopting the kit, stale documents, release hygiene, a skeptical researcher, a non-specialist reader) ran as a workflow; a build round with disjoint file owners followed, then five review lenses (rules, facts, code, gates, a first-time reader) whose findings were each checked by a skeptic before a fix.
