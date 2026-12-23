@@ -145,7 +145,7 @@ def test_labels_and_provenance() -> None:
     assert out["inputs"] == [LOGS, ROWS]
     assert out["derivation"] == "tools.pilot_compaction:pilot_compaction"
     assert "not preregistered" in out["description"]
-    assert "estimate no effect" in out["description"]
+    assert "are not an estimate of compaction's effect" in out["description"]
     assert set(out["definitions"]) >= set(out["compactions"]) | set(out["recall"][0])
 
 
