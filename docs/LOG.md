@@ -2,6 +2,15 @@
 
 History moved out of STATUS.md, newest first.
 
+## 2026-12-23: review 6 and the gate fixes (D-075 to D-078)
+
+- Removing LICENSES/README.md (22648cb) left GitHub showing a single MIT license. Main was fast-forwarded to that commit under D-056, and CI on main passed on Python 3.11 and 3.12 and in the integrity job.
+- Review 6 of 22648cb returned BLOCK on two gate gaps. G10 passed numbers that claimcheck reads as code but GitHub shows as text (four forms). G3 accepted any `run: make ci` line and read only the first python-version list, so three edits defeated it. Both gaps are closed in `tools/ship_check.py` (D-075). G10 now renders every results document with cmark-gfm and swaps each numeral claimcheck masks for a stand-in made of letters, and G3 parses ci.yml and ties `make ci` to the matrix Python.
+- A check of the new code found more ways around both gates, which were closed before review 7 (D-077): `needs`, `container`, `defaults`, shell and env overrides, other steps before `make ci`, and trigger filters for G3; numeral entities and alt or title text for G10. Mutation tests cover every form, and the real documents and workflow pass.
+- A second independent check, of 3f53c53, found more (D-078), each confirmed by running the gate. G3 accepted duplicate and merge keys, invalid job IDs, `continue-on-error: no`, a runner typo, a negated branch, extra matrix dimensions with `exclude` or `include`, and an `actions/setup-python` step that leaves uv on `.python-version`. G10's letter stand-ins changed how the copy parsed (`<0.912>`, a list marker or `<h2>` in a comment), and numerals in spans claimcheck exempts as link targets, definitions, or tags went unchecked. All are closed, with regression tests, and README.md's sentence on the render scan is corrected (CORRECTIONS.md).
+- Review 6's non-blocking items: the calibration count is worded as score-test attempts per family and pooled, the sham contrast carries its preregistered caveat, the report says what the sham keeps and records the E1 pause (D-076), and the review count is six (CORRECTIONS.md).
+- Full ship check at abb35d5 on a fresh clone: 10/14. G7 to G9 wait on the experiments, and G12 waits on review 7. Main was updated under D-056.
+
 ## 2026-12-23: release polish, round 2 (D-074)
 
 - Research on what engineers and investors look for in a repository's first screen set the brief. Five builders worked on disjoint files (README.md, outbound/one-pager.md, docs/MITIGATIONS.md with docs/README.md, a new link test, and a social preview image kept outside the repository); five review lenses (an investor's cold read, a senior engineer, the brief's rules, facts, and rendering at desktop and phone widths) found 59 issues, skeptics kept 52, and fixers applied them.
