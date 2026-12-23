@@ -191,3 +191,35 @@ Every changed or withdrawn claim gets a dated entry here (rule 3 of the build br
 - **What changed:** the diagram gives the summary-or-sham compaction to the minimal agent only and says Claude Code compacts on its own, and the probe label reads "text never enters the main run". The one-pager says the sham keeps the message that stated the rules, that losing the rule text is the study's randomized contrast, and that the contrast is made among decision points after a compaction, a set the arm can shape because the sham keeps more text. The report says the session is checkpointed raw, since the preregistration reserves "banked" for the step after E1's last planned session.
 - **Why:** the Claude Code arm compacts only through Claude Code's own auto-compaction and has no sham arm; each probe draws the next seed of the session's seed sequence, so only the probe text stays out of the main run (the one-pager's version of this was corrected earlier the same day); prereg/0001-e1.md section 8 and DECISIONS.md D-064 item 6 describe the sham and the set it can shape. Found in the round-2 review on 2026-12-23.
 - **Support:** prereg/0001-e1.md; `designs/e2.yaml`; `src/halflife/drivers/claude_code.py`.
+
+## 2026-12-23: what claimcheck and G10 check (README.md, docs/ARTIFACTS.md, docs/CLAIMS.md)
+
+- **Claims as stated:** README.md said that a result number written as digits in README.md, docs/REPORT.md, or outbound/ must match its banked artifact, or `make claimcheck` fails. docs/ARTIFACTS.md said that G10 fails on any digit inside a rendered mermaid block. docs/CLAIMS.md listed as machine-checked that every digit sequence in a results document is a claim or falls under an exemption.
+- **What changed:**
+  - README.md now limits that check to numbers outside code and outside the exemptions docs/CLAIMS.md lists. It adds that the ship check renders each document as GitHub does and fails on any number shown outside code that claimcheck did not read.
+  - docs/ARTIFACTS.md and docs/CLAIMS.md describe G10's render scan (DECISIONS.md D-075).
+- **Why:**
+  - claimcheck masks code with a line parser that disagrees with GitHub's renderer in some forms: a fence-like line indented after a paragraph line, fence-like lines or backticks inside an HTML block, escaped backticks, and a dollar sign, code span, dollar sign that GitHub draws as math. In those forms a number GitHub shows as text passed unread.
+  - The diagram scan read only ASCII digits, and only in mermaid blocks.
+  - No document used any of these forms. Review 6 found the gap (blocking finding 1, 2026-12-23), and G10 now renders every results document and fails on both.
+- **Support:** artifacts/review/latest.json; `rendered_number_problem` in tools/ship_check.py; tests/test_gate_mutations.py.
+
+## 2026-12-23: the review count, the calibration's test count, and what the sham keeps (README.md, outbound/one-pager.md, docs/REPORT.md)
+
+- **Claims as stated:**
+  - README.md and the one-pager counted five adversarial reviews, each returning BLOCK with every blocking finding since fixed.
+  - Both described the calibration's simulated tests as score tests.
+  - docs/REPORT.md section 4 said the sham keeps the original message that stated the rules, and the one-pager said the message that stated the rules.
+  - README.md and docs/REPORT.md called the sham arm the causal contrast without the caveat the preregistration attaches to it.
+- **What changed:**
+  - Both documents count six reviews. Review 6 returned BLOCK, and its two blocking findings are fixed (D-075); the next review checks those fixes.
+  - The calibration count is described as score-test attempts, per family and pooled.
+  - The report and the one-pager say the sham keeps the whole opening user message: the rules and the first request.
+  - README.md and docs/REPORT.md add that the contrast is made among decision points after a compaction, a set the arm can shape.
+  - docs/REPORT.md also records that the run paused after one session (D-076).
+- **Why:**
+  - Review 6 ran on 2026-12-23.
+  - The artifact's `tests` field counts both terms over every dataset, per family and pooled, including attempts that produced no p-value, as the claim's note in artifacts/claims.json says.
+  - prereg/0001-e1.md says the sham keeps the whole opening user message, and its section 8 states the caveat.
+  - Review 6 raised all four points (non-blocking items 1, 2, 4, and 9).
+- **Support:** artifacts/review/latest.json; artifacts/power/min_events.json; prereg/0001-e1.md; DECISIONS.md D-075 and D-076.

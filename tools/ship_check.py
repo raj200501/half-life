@@ -47,6 +47,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeGuard
 
+import yaml
+
 REPO = Path(__file__).resolve().parents[1]
 COVERAGE_MIN = 85.0
 DEMO_LIMIT_S = 180.0
@@ -565,21 +567,121 @@ def gate_g2(ctx: Context) -> GateResult:
 # ---------------------------------------------------------------- G3
 
 
-def workflow_problems(clone: Path) -> list[str]:
-    """Ways .github/workflows/ci.yml fails to run make ci on Python 3.11 and 3.12."""
-    path = clone / ".github" / "workflows" / "ci.yml"
-    if not path.is_file():
-        return ["missing .github/workflows/ci.yml"]
-    text = path.read_text(encoding="utf-8")
+MATRIX_PYTHON = "${{ matrix.python-version }}"
+SETUP_PYTHON_ACTIONS = ("astral-sh/setup-uv", "actions/setup-python")
+
+
+def _workflow_expr(value: object) -> str:
+    """A workflow value with the spacing inside ``${{ }}`` normalized."""
+    return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", r"${{ \1 }}", str(value).strip())
+
+
+def _mapping(value: object) -> dict[Any, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _workflow_triggers(data: dict[Any, Any]) -> set[str]:
+    """Event names under ``on`` (PyYAML reads a bare ``on`` key as True)."""
+    raw = data.get("on", data.get(True))
+    if isinstance(raw, str):
+        return {raw}
+    if isinstance(raw, list):
+        return {str(item) for item in raw}
+    return {str(key) for key in raw} if isinstance(raw, dict) else set()
+
+
+def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: dict[Any, Any]) -> list[str]:
+    """Why a job whose step ``index`` runs make ci does not run it on Python 3.11 and 3.12.
+
+    The job must run unconditionally on a matrix whose python-version list names 3.11
+    and 3.12, and every Python setting that reaches the make ci step must come from
+    ``matrix.python-version`` (review 6 B2, D-075).
+    """
     problems: list[str] = []
-    if not re.search(r"^\s*(-\s*)?run:\s*make ci\s*$", text, re.MULTILINE):
-        problems.append("no 'run: make ci' step")
-    listed = re.search(r"python-version:\s*\[([^\]]*)\]", text)
-    versions = {v.strip().strip("'\"") for v in listed.group(1).split(",")} if listed else set()
+    steps = job["steps"]
+    for where, block in (("job", job), ("make ci step", steps[index])):
+        if "if" in block:
+            problems.append(f"the {where} has an 'if' condition")
+        if block.get("continue-on-error", False) is not False:
+            problems.append(f"the {where} sets continue-on-error")
+    matrix = _mapping(_mapping(job.get("strategy")).get("matrix"))
+    versions = matrix.get("python-version")
+    if not isinstance(versions, list) or not all(isinstance(v, str) for v in versions):
+        problems.append("no matrix python-version list of quoted versions")
+        versions = []
     for version in ("3.11", "3.12"):
         if version not in versions:
             problems.append(f"Python {version} not in matrix")
+    excludes = matrix.get("exclude", [])
+    if not isinstance(excludes, list) or any(
+        not isinstance(entry, dict) or "python-version" in entry for entry in excludes
+    ):
+        problems.append("the matrix excludes a python-version")
+    settings: list[object] = []
+    if "UV_PYTHON" in _mapping(top_env):
+        settings.append(top_env["UV_PYTHON"])
+    job_env = _mapping(job.get("env"))
+    bound = "UV_PYTHON" in job_env and _workflow_expr(job_env["UV_PYTHON"]) == MATRIX_PYTHON
+    if "UV_PYTHON" in job_env:
+        settings.append(job_env["UV_PYTHON"])
+    for position, raw in enumerate(steps):
+        step = _mapping(raw)
+        step_env = _mapping(step.get("env"))
+        if "UV_PYTHON" in step_env:
+            settings.append(step_env["UV_PYTHON"])
+            if position == index and _workflow_expr(step_env["UV_PYTHON"]) == MATRIX_PYTHON:
+                bound = True
+        given = _mapping(step.get("with"))
+        if "python-version" in given:
+            settings.append(given["python-version"])
+            uses = str(step.get("uses", ""))
+            if (
+                position < index
+                and uses.startswith(SETUP_PYTHON_ACTIONS)
+                and _workflow_expr(given["python-version"]) == MATRIX_PYTHON
+            ):
+                bound = True
+    others = sorted({str(v) for v in settings if _workflow_expr(v) != MATRIX_PYTHON})
+    if others:
+        problems.append(f"a Python setting names {others[0]!r}, not the matrix version")
+    if not bound:
+        problems.append("the make ci step's Python is not set from matrix.python-version")
     return problems
+
+
+def workflow_problems(clone: Path) -> list[str]:
+    """Ways .github/workflows/ci.yml fails to run make ci on Python 3.11 and 3.12.
+
+    The workflow is parsed as YAML, and a job passes only if it runs a ``make ci`` step
+    with its Python bound to a matrix that names both versions (``make_ci_job_problems``);
+    the workflow must run on push or pull_request (review 6 B2, D-075).
+    """
+    path = clone / ".github" / "workflows" / "ci.yml"
+    if not path.is_file():
+        return ["missing .github/workflows/ci.yml"]
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        return [f"ci.yml is not valid YAML ({type(exc).__name__})"]
+    if not isinstance(data, dict):
+        return ["ci.yml is not a mapping"]
+    problems: list[str] = []
+    if not _workflow_triggers(data) & {"push", "pull_request"}:
+        problems.append("the workflow runs on neither push nor pull_request")
+    candidates: list[list[str]] = []
+    for job in _mapping(data.get("jobs")).values():
+        steps = _mapping(job).get("steps")
+        if not isinstance(steps, list):
+            continue
+        for index, step in enumerate(steps):
+            if str(_mapping(step).get("run", "")).strip() == "make ci":
+                candidates.append(make_ci_job_problems(job, index, _mapping(data.get("env"))))
+                break
+    if not candidates:
+        return [*problems, "no 'run: make ci' step"]
+    if any(not found for found in candidates):
+        return problems
+    return [*problems, *candidates[0]]
 
 
 def gate_g3(ctx: Context) -> GateResult:
@@ -2248,50 +2350,130 @@ def make_targets_pass(ctx: Context, targets: Sequence[str]) -> GateResult:
     return GateResult(True, "; ".join(f"make {t} ok" for t, _, _ in outcomes))
 
 
-MERMAID_MARK = "HALFLIFE-MERMAID "
-# Runs in the clone's environment: renders README.md and docs/REPORT.md with cmark-gfm, as
-# report-check does, and names each document with a digit inside a rendered mermaid block.
-MERMAID_SCAN = f"""
+RENDER_MARK = "HALFLIFE-RENDER "
+# Runs in the clone's environment with the clone's claimcheck, and renders every results
+# document with cmark-gfm, the renderer report-check uses. It prints one problem per
+# document: a numeral inside a block GitHub draws (a diagram, formula, map, or model), or a
+# numeral claimcheck masks as code that the rendering shows as text (D-065, D-067, D-075).
+RENDER_SCAN = r"""
 import html, json, re
+from pathlib import Path
 import cmarkgfm
 from cmarkgfm.cmark import Options
-found = []
-for rel in ("README.md", "docs/REPORT.md"):
-    with open(rel, encoding="utf-8") as handle:
-        text = handle.read()
-    rendered = cmarkgfm.github_flavored_markdown_to_html(text, options=Options.CMARK_OPT_UNSAFE)
-    for match in re.finditer(r'<pre lang="([^"]*)"[^>]*>(.*?)</pre>', rendered, re.S):
-        body = html.unescape(re.sub(r"<[^>]+>", "", match.group(2)))
-        if match.group(1).strip().lower() == "mermaid" and re.search(r"[0-9]", body):
-            found.append(rel)
-            break
-print({MERMAID_MARK!r} + json.dumps(found))
+from halflife.integrity import claimcheck
+
+DRAWN = ("mermaid", "math", "geojson", "topojson", "stl")
+
+
+def render(text):
+    return cmarkgfm.github_flavored_markdown_to_html(text, options=Options.CMARK_OPT_UNSAFE)
+
+
+def stand_in(k):
+    letters, k = "", k + 1
+    while k:
+        k, r = divmod(k - 1, 26)
+        letters = chr(97 + r) + letters
+    return "zqj" + letters + "jqz"
+
+
+def drawn_problem(rel, rendered):
+    for m in re.finditer(r'<pre lang="([^"]*)"[^>]*>(.*?)</pre>', rendered, re.S):
+        lang = m.group(1).strip().lower()
+        body = html.unescape(re.sub(r"<[^>]+>", "", m.group(2)))
+        if lang in DRAWN and any(ch.isnumeric() for ch in body):
+            what = "mermaid diagram" if lang == "mermaid" else lang + " block"
+            return rel + ": a number inside a rendered " + what + " escapes claimcheck"
+    return None
+
+
+def masked_problem(rel, text):
+    markup = claimcheck.scan_markup(text, rel)
+    values = {}
+    for k in range(0, len(markup.markers) - 1, 2):
+        (line_a, _, opened), (line_b, closing, _) = markup.markers[k], markup.markers[k + 1]
+        if line_a == line_b:
+            values.setdefault(line_a, []).append((opened, closing))
+    where, lines = {}, []
+    for i, (line, masked) in enumerate(zip(markup.lines, markup.masked)):
+        spans, out, j = values.get(i, []), [], 0
+        while j < len(line):
+            hidden = masked[j] == " " and not line[j].isspace()
+            if hidden and line[j].isnumeric() and not any(a <= j < b for a, b in spans):
+                end = j + 1
+                while end < len(line) and masked[end] == " ":
+                    if line[end].isnumeric() or (
+                        line[end] in ".," and line[end + 1 : end + 2].isnumeric()
+                    ):
+                        end += 1
+                    else:
+                        break
+                token = stand_in(len(where))
+                where[token] = (i + 1, line[j:end])
+                out.append(token)
+                j = end
+            else:
+                out.append(line[j])
+                j += 1
+        lines.append("".join(out))
+    if not where:
+        return None
+    probe = render("\n".join(lines))
+    probe = re.sub(r"<!--.*?-->", " ", probe, flags=re.S)
+    probe = re.sub(r"\$<code>([^<]*)</code>\$", r" \1 ", probe)
+    probe = re.sub(r"<pre\b.*?</pre>", " ", probe, flags=re.S | re.I)
+    probe = re.sub(r"<code\b.*?</code>", " ", probe, flags=re.S | re.I)
+    shown = html.unescape(re.sub(r"<[^>]+>", " ", probe))
+    for token, (number, digits) in where.items():
+        if token in shown:
+            return "%s:%d: GitHub shows %r as text, but claimcheck reads it as code" % (
+                rel, number, digits
+            )
+    return None
+
+
+root = Path(".")
+manifest, _ = claimcheck.load_manifest(root)
+problems = []
+for rel in claimcheck.document_set(root, manifest):
+    if (root / rel).is_file():
+        text = (root / rel).read_text(encoding="utf-8")
+        for problem in (drawn_problem(rel, render(text)), masked_problem(rel, text)):
+            if problem:
+                problems.append(problem)
+print("HALFLIFE-RENDER " + json.dumps(problems))
 """
 
 
-def mermaid_digit_problem(ctx: Context) -> str | None:
-    """Why a document holds a number inside a rendered Mermaid diagram, or None.
+def rendered_number_problem(ctx: Context) -> str | None:
+    """Why a results document shows a number that claimcheck never reads, or None.
 
-    GitHub draws a ``mermaid`` code block as a figure, and ``make claimcheck`` blanks
-    fenced code, so a diagram's numbers would escape it; no claim marker can live inside a
-    diagram. The documents are rendered with cmark-gfm in the clone's environment, the
-    renderer report-check uses, so every fence form the renderer accepts (a longer closing
-    fence, a block quote, a list item, a fence left open) is seen; any digit in a rendered
-    mermaid block fails (review 4, review 5 B1, D-065). A scan that cannot run fails.
+    claimcheck masks code before it looks for numbers, and decides what is code with a
+    line parser. The scan renders each document in claimcheck's own document set with
+    cmark-gfm in the clone's environment and fails on two things:
+
+    - a numeral inside a block GitHub draws as a figure (mermaid), a formula (math), a
+      map (geojson, topojson), or a model (stl), where no claim marker can live (review 4,
+      review 5 B1, review 6 B1, D-065, D-075);
+    - a numeral claimcheck masks as code that the rendering shows as text: each masked
+      numeral outside a claim value becomes a letters-only stand-in, and a stand-in left
+      outside comments, code blocks, and code spans (a ``$`` code span ``$`` is math, so it
+      counts as text) is a number GitHub shows but claimcheck never checked (review 6 B1).
+
+    Numbers that GitHub shows inside code stay with the reviewer (docs/CLAIMS.md). A scan
+    that cannot run fails.
     """
-    result = ctx.run("g10-mermaid", [*ctx.python, "-I", "-c", MERMAID_SCAN])
-    lines = [line for line in result.output.splitlines() if line.startswith(MERMAID_MARK)]
+    result = ctx.run("g10-render", [*ctx.python, "-I", "-c", RENDER_SCAN])
+    lines = [line for line in result.output.splitlines() if line.startswith(RENDER_MARK)]
     if result.returncode != 0 or len(lines) != 1:
-        return f"the mermaid scan of README.md and docs/REPORT.md failed: rc={result.returncode}"
+        return f"the render scan of the results documents failed: rc={result.returncode}"
     try:
-        found = json.loads(lines[0][len(MERMAID_MARK) :])
+        found = json.loads(lines[0][len(RENDER_MARK) :])
     except json.JSONDecodeError:
-        return "the mermaid scan printed no list of documents"
-    if not isinstance(found, list):
-        return "the mermaid scan printed no list of documents"
-    if found:
-        return f"{found[0]}: a number inside a rendered mermaid diagram escapes claimcheck"
-    return None
+        return "the render scan printed no list of problems"
+    if not isinstance(found, list) or not all(isinstance(item, str) for item in found):
+        return "the render scan printed no list of problems"
+    return found[0] if found else None
 
 
 def gate_g10(ctx: Context) -> GateResult:
@@ -2300,7 +2482,7 @@ def gate_g10(ctx: Context) -> GateResult:
         return fail(f"missing {', '.join(absent)}")
     if (blocked := setup_failed(ctx)) is not None:
         return blocked
-    problem = mermaid_digit_problem(ctx)
+    problem = rendered_number_problem(ctx)
     if problem:
         return fail(problem)
     return make_targets_pass(ctx, ["claimcheck", "freshness", "report-check"])

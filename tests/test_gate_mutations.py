@@ -4143,6 +4143,7 @@ def test_g10_fails_on_a_number_inside_a_mermaid_diagram(
     digit in a diagram fails G10 before the make targets run, in every fence form the
     cmark-gfm renderer accepts (review 4, review 5 B1, D-065)."""
     write_files(tmp_path, {"README.md": readme, "docs/REPORT.md": report})
+    run_git(tmp_path, "init", "-q")
     result = evaluate(10, context(tmp_path, setup=True))
     assert not result.passed
     assert (
@@ -4150,7 +4151,7 @@ def test_g10_fails_on_a_number_inside_a_mermaid_diagram(
     )
 
 
-def test_g10_mermaid_check_passes_diagrams_without_numbers(tmp_path: Path) -> None:
+def test_g10_render_scan_passes_diagrams_without_numbers(tmp_path: Path) -> None:
     write_files(
         tmp_path,
         {
@@ -4160,15 +4161,97 @@ def test_g10_mermaid_check_passes_diagrams_without_numbers(tmp_path: Path) -> No
             "docs/REPORT.md": "# r\n\nA table with 12 rows and `code 3`.\n",
         },
     )
-    assert sc.mermaid_digit_problem(context(tmp_path, setup=True)) is None
+    run_git(tmp_path, "init", "-q")
+    assert sc.rendered_number_problem(context(tmp_path, setup=True)) is None
 
 
-def test_g10_mermaid_scan_failure_fails_closed(tmp_path: Path) -> None:
+FULL_WIDTH = "\uff10.\uff19\uff11\uff12"
+
+
+@pytest.mark.parametrize(
+    ("body", "what"),
+    [
+        # review 6 B1: GitHub draws these blocks as content that no claim marker can reach
+        ("```math\n\\text{fresh-case precision} = 0.912\n```\n", "math block"),
+        ('```geojson\n{"type": "Point", "coordinates": [1, 2]}\n```\n', "geojson block"),
+        ('```topojson\n{"type": "Topology", "arcs": [[0, 1]]}\n```\n', "topojson block"),
+        ("```stl\nsolid s\n  vertex 1 2 3\nendsolid s\n```\n", "stl block"),
+        # every numeral, not only ASCII digits
+        (f"```mermaid\nflowchart LR\n  a[precision {FULL_WIDTH}] --> b\n```\n", "mermaid diagram"),
+        ("```mermaid\nflowchart LR\n  a[x\u00b2] --> b\n```\n", "mermaid diagram"),
+    ],
+)
+def test_g10_fails_on_a_number_inside_a_drawn_block(tmp_path: Path, body: str, what: str) -> None:
+    write_files(tmp_path, {"README.md": f"# t\n\n{body}", "docs/REPORT.md": "# r\n"})
+    run_git(tmp_path, "init", "-q")
+    result = evaluate(10, context(tmp_path, setup=True))
+    assert not result.passed
+    assert result.evidence == f"README.md: a number inside a rendered {what} escapes claimcheck"
+
+
+@pytest.mark.parametrize(
+    ("doc", "body", "line"),
+    [
+        # review 6 B1: a fence-like line indented after a paragraph line is paragraph text
+        (
+            "README.md",
+            "Checked again on fresh cases.\n    ~~~\n    They reached precision 0.912.\n    ~~~\n",
+            5,
+        ),
+        # fence-like lines inside an HTML block are raw HTML, shown as text
+        ("README.md", "<div>\n~~~\nFresh-case precision 0.912.\n~~~\n</div>\n", 5),
+        # backticks inside an HTML block are literal
+        ("docs/REPORT.md", "<div>`0.912`</div>\n", 3),
+        # escaped backticks are literal
+        ("README.md", "Precision \\`0.912\\` on fresh cases.\n", 3),
+        # GitHub draws a dollar, a code span, and a dollar as math
+        ("README.md", "Precision $`0.912`$ on fresh cases.\n", 3),
+        # claimcheck reads outbound/ too, and so does the scan
+        ("outbound/one-pager.md", "<div>\n~~~\nFresh-case precision 0.912.\n~~~\n</div>\n", 5),
+    ],
+)
+def test_g10_fails_on_a_number_github_shows_but_claimcheck_masks(
+    tmp_path: Path, doc: str, body: str, line: int
+) -> None:
+    files = {"README.md": "# t\n", "docs/REPORT.md": "# r\n"}
+    files[doc] = files.get(doc, "# o\n").rstrip("\n") + "\n\n" + body
+    write_files(tmp_path, files)
+    run_git(tmp_path, "init", "-q")
+    result = evaluate(10, context(tmp_path, setup=True))
+    assert not result.passed
+    assert result.evidence == (
+        f"{doc}:{line}: GitHub shows '0.912' as text, but claimcheck reads it as code"
+    )
+
+
+def test_g10_render_scan_leaves_code_comments_and_claim_values_alone(tmp_path: Path) -> None:
+    """Numbers GitHub shows as code stay with the reviewer, comments are hidden, and claim
+    values are checked by claimcheck itself, so none of them fails the scan."""
+    readme = (
+        "# t\n\n```bash\nmake demo  # 180 seconds\n```\n\n"
+        "- item\n\n  ```\n  value 0.912\n  ```\n\n"
+        "Run `pytest -q --maxfail 3`.\n\n"
+        # GitHub renders this as an inline code span: code, not text
+        "Fresh cases follow.\n    ```\n    precision 0.912\n    ```\n\n"
+        "Pay $`a` and `b 3`$ later.\n\n"
+        "Text <!-- note 0.912 --> here.\n\n<!--\nblock note 42\n-->\n\n"
+        "Recall <!-- claim:e0.recall -->1.000<!-- /claim --> on seeded logs.\n"
+    )
+    write_files(tmp_path, {"README.md": readme, "docs/REPORT.md": "# r\n"})
+    run_git(tmp_path, "init", "-q")
+    assert sc.rendered_number_problem(context(tmp_path, setup=True)) is None
+
+
+def test_g10_render_scan_prints_its_mark() -> None:
+    assert sc.RENDER_MARK in sc.RENDER_SCAN
+
+
+def test_g10_render_scan_failure_fails_closed(tmp_path: Path) -> None:
     write_files(tmp_path, {"README.md": "# t\n", "docs/REPORT.md": "# r\n"})
     ctx = context(tmp_path, setup=True)
     ctx.python = (sys.executable, "-c", "raise SystemExit(3)", "--")
-    assert sc.mermaid_digit_problem(ctx) == (
-        "the mermaid scan of README.md and docs/REPORT.md failed: rc=3"
+    assert sc.rendered_number_problem(ctx) == (
+        "the render scan of the results documents failed: rc=3"
     )
 
 
@@ -4194,7 +4277,8 @@ def test_g10_requires_the_generated_report_to_be_current(
 
     monkeypatch.setattr(sc, "make_targets_pass", fake)
     ctx = write_docs(tmp_path)
-    ctx.shared["setup_ok"] = True  # the mermaid scan runs in the clone's environment
+    run_git(tmp_path, "init", "-q")
+    ctx.shared["setup_ok"] = True  # the render scan runs in the clone's environment
     assert sc.gate_g10(ctx).passed
     assert seen == [["claimcheck", "freshness", "report-check"]]
 

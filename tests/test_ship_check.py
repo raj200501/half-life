@@ -176,8 +176,122 @@ def test_workflow_problems(tmp_path: Path) -> None:
     wf = tmp_path / ".github" / "workflows" / "ci.yml"
     wf.parent.mkdir(parents=True)
     wf.write_text('python-version: ["3.12"]\nsteps:\n  - run: make test\n', encoding="utf-8")
-    assert sc.workflow_problems(tmp_path) == ["no 'run: make ci' step", "Python 3.11 not in matrix"]
+    assert sc.workflow_problems(tmp_path) == [
+        "the workflow runs on neither push nor pull_request",
+        "no 'run: make ci' step",
+    ]
+    wf.write_text("jobs: [unclosed\n", encoding="utf-8")
+    assert sc.workflow_problems(tmp_path) == ["ci.yml is not valid YAML (ParserError)"]
+    wf.write_text("- a list\n", encoding="utf-8")
+    assert sc.workflow_problems(tmp_path) == ["ci.yml is not a mapping"]
     assert sc.workflow_problems(REPO_ROOT) == []
+
+
+CI_YML = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+MATRIX = "${{ matrix.python-version }}"
+MATRIX_ENV = f"      UV_PYTHON: {MATRIX}\n"
+MATRIX_SETUP = f"          python-version: {MATRIX}\n"
+MAKE_CI = "      - run: make ci\n"
+
+
+def _edit(*pairs: tuple[str, str]) -> str:
+    text = CI_YML
+    for old, new in pairs:
+        assert text.count(old) >= 1, old
+        text = text.replace(old, new, 1)
+    return text
+
+
+@pytest.mark.parametrize(
+    ("workflow", "expected"),
+    [
+        # review 6 B2, edit 1: no step refers to the matrix, so both legs run .python-version
+        (
+            _edit((MATRIX_ENV, ""), (MATRIX_SETUP, "")),
+            "the make ci step's Python is not set from matrix.python-version",
+        ),
+        # edit 2: both settings pinned to 3.12
+        (
+            _edit(
+                (MATRIX_ENV, '      UV_PYTHON: "3.12"\n'),
+                (MATRIX_SETUP, '          python-version: "3.12"\n'),
+            ),
+            "a Python setting names '3.12', not the matrix version",
+        ),
+        # edit 3: make ci moved into the 3.12-only integrity job
+        (
+            _edit(
+                ("      - run: make secrets-scan\n" + MAKE_CI, "      - run: make secrets-scan\n"),
+                (
+                    "      - run: make setup\n      - run: make -k",
+                    "      - run: make setup\n" + MAKE_CI + "      - run: make -k",
+                ),
+            ),
+            "Python 3.11 not in matrix",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + "        if: matrix.python-version != '3.11'\n")),
+            "the make ci step has an 'if' condition",
+        ),
+        (
+            _edit(("  ci:\n    runs-on:", "  ci:\n    if: false\n    runs-on:")),
+            "the job has an 'if' condition",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + "        continue-on-error: true\n")),
+            "the make ci step sets continue-on-error",
+        ),
+        (
+            _edit(
+                (
+                    '        python-version: ["3.11", "3.12"]\n',
+                    '        python-version: ["3.11", "3.12"]\n'
+                    '        exclude:\n          - python-version: "3.11"\n',
+                )
+            ),
+            "the matrix excludes a python-version",
+        ),
+        (
+            _edit(('python-version: ["3.11", "3.12"]', "python-version: [3.11, 3.12]")),
+            "no matrix python-version list of quoted versions",
+        ),
+        (
+            _edit(('python-version: ["3.11", "3.12"]', 'python-version: ["3.12"]')),
+            "Python 3.11 not in matrix",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + '        env:\n          UV_PYTHON: "3.12"\n')),
+            "a Python setting names '3.12', not the matrix version",
+        ),
+        (
+            _edit(("permissions:\n", 'env:\n  UV_PYTHON: "3.12"\n\npermissions:\n')),
+            "a Python setting names '3.12', not the matrix version",
+        ),
+        (_edit((MAKE_CI, "      - run: make ci || true\n")), "no 'run: make ci' step"),
+        (
+            _edit(("  push:\n    branches: [main]\n  pull_request:\n    branches: [main]\n", "")),
+            "the workflow runs on neither push nor pull_request",
+        ),
+    ],
+)
+def test_workflow_problems_catch_each_way_to_skip_python_311(
+    tmp_path: Path, workflow: str, expected: str
+) -> None:
+    """Review 6 B2 (D-075): G3 parses the workflow and ties make ci to the matrix Python."""
+    wf = tmp_path / ".github" / "workflows" / "ci.yml"
+    wf.parent.mkdir(parents=True)
+    wf.write_text(workflow, encoding="utf-8")
+    assert expected in sc.workflow_problems(tmp_path)
+
+
+def test_workflow_problems_accept_a_setup_step_binding(tmp_path: Path) -> None:
+    """setup-uv's python-version alone binds the Python when the job sets no UV_PYTHON."""
+    wf = tmp_path / ".github" / "workflows" / "ci.yml"
+    wf.parent.mkdir(parents=True)
+    wf.write_text(
+        _edit((MATRIX_ENV, "")).replace("    env:\n    steps:", "    steps:", 1), encoding="utf-8"
+    )
+    assert sc.workflow_problems(tmp_path) == []
 
 
 # ------------------------------------------------------------- G5
