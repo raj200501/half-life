@@ -11,7 +11,7 @@ DEMO_OUT ?= .cache/demo_output.txt
 
 TARGETS := setup doctor test lint typecheck ci demo prereg-verify claimcheck freshness \
 	citecheck secrets-scan budget review report reproduce ship-check
-.PHONY: help setup-local subject-env report-check $(TARGETS)
+.PHONY: help setup-local subject-env report-check guard-demo $(TARGETS)
 
 help:
 	@echo "targets: $(TARGETS)"
@@ -44,6 +44,10 @@ typecheck:
 	$(RUN) mypy --strict src/halflife
 
 ci: lint typecheck test demo
+
+# halflife-guard deciding realistic tool calls on a scratch project (offline, no model).
+guard-demo:
+	@$(RUN) python examples/guard_demo.py
 
 demo:
 	@mkdir -p $(dir $(DEMO_OUT))

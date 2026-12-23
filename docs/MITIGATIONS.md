@@ -11,6 +11,8 @@ half-life ships four mitigations for coding agents that drift from their rules o
 
 ## Install
 
+To watch the guard work before installing anything, run `make guard-demo` in a clone. It builds a scratch project that matches `examples/halflife.yaml`, sends realistic tool calls to the guard exactly as Claude Code's PreToolUse hook would, prints each decision with the rule it cites, and exits 1 if any decision differs from the expected one (source: `examples/guard_demo.py`).
+
 1. Install the package from a clone of this repository (it is not published to a package index):
 
    ```bash
