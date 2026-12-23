@@ -272,6 +272,93 @@ def _edit(*pairs: tuple[str, str]) -> str:
             _edit(("  push:\n    branches: [main]\n  pull_request:\n    branches: [main]\n", "")),
             "the workflow runs on neither push nor pull_request",
         ),
+        # D-077: edits that skip, replace, or change the make ci step
+        (
+            _edit(("  ci:\n    runs-on:", "  ci:\n    needs: integrity\n    runs-on:")),
+            "the job sets 'needs'",
+        ),
+        (
+            _edit(("  ci:\n    runs-on:", "  ci:\n    container: python:3.12\n    runs-on:")),
+            "the job sets 'container'",
+        ),
+        (
+            _edit(
+                (
+                    "  ci:\n    runs-on:",
+                    '  ci:\n    defaults:\n      run:\n        shell: "true {0}"\n    runs-on:',
+                )
+            ),
+            "the job sets 'defaults'",
+        ),
+        (
+            _edit(
+                (
+                    "permissions:\n",
+                    "defaults:\n  run:\n    working-directory: docs\n\npermissions:\n",
+                )
+            ),
+            "the workflow sets defaults",
+        ),
+        (
+            _edit((MATRIX_ENV, MATRIX_ENV + '      MAKEFLAGS: "-n"\n')),
+            "the job env sets 'MAKEFLAGS'",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + "        env:\n          BASH_ENV: ./skip.sh\n")),
+            "the make ci step env sets 'BASH_ENV'",
+        ),
+        (
+            _edit(("permissions:\n", "env:\n  PATH: ./bin\n\npermissions:\n")),
+            "the workflow env sets 'PATH'",
+        ),
+        (
+            _edit((MATRIX_ENV, "")).replace(
+                "    env:\n    steps:", "    env: ${{ fromJSON(vars.E) }}\n    steps:", 1
+            ),
+            "the job env is not a mapping",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + '        shell: "true {0}"\n')),
+            "the make ci step sets 'shell'",
+        ),
+        (
+            _edit((MAKE_CI, MAKE_CI + "        working-directory: docs\n")),
+            "the make ci step sets 'working-directory'",
+        ),
+        (
+            _edit((MAKE_CI, '      - run: echo "MAKEFLAGS=-n" >> "$GITHUB_ENV"\n' + MAKE_CI)),
+            "step 5 runs before make ci and is not a checkout, a Python setup, or a make target",
+        ),
+        (
+            _edit(
+                (
+                    "      - uses: actions/checkout@v4\n      - uses: astral-sh",
+                    "      - uses: actions/checkout@v4\n"
+                    "        with:\n          ref: 084bed1\n      - uses: astral-sh",
+                )
+            ),
+            "step 1 runs before make ci and is not a checkout, a Python setup, or a make target",
+        ),
+        (
+            _edit(
+                (
+                    "  ci:\n    runs-on: ubuntu-latest",
+                    "  ci:\n    runs-on: "
+                    "${{ matrix.python-version == '3.11' && 'none' || 'ubuntu-latest' }}",
+                )
+            ),
+            "the job's runs-on is not a plain string",
+        ),
+        (
+            _edit(
+                (
+                    "    branches: [main]\n  pull_request:\n    branches: [main]\n",
+                    "    branches: [main]\n    paths: [none/**]\n"
+                    "  pull_request:\n    branches: [dev]\n",
+                )
+            ),
+            "no push or pull_request trigger runs for main",
+        ),
     ],
 )
 def test_workflow_problems_catch_each_way_to_skip_python_311(
@@ -282,6 +369,37 @@ def test_workflow_problems_catch_each_way_to_skip_python_311(
     wf.parent.mkdir(parents=True)
     wf.write_text(workflow, encoding="utf-8")
     assert expected in sc.workflow_problems(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("config", "runs"),
+    [
+        (None, True),
+        ({"branches": ["main"]}, True),
+        ({"branches": "main"}, True),
+        ({"branches": ["dev"]}, False),
+        ({"branches": ["main"], "paths": ["src/**"]}, False),
+        ({"tags": ["v*"]}, False),
+        ({"branches-ignore": ["dev"]}, False),
+        ({"types": ["labeled"]}, False),
+        ("main", False),
+    ],
+)
+def test_trigger_runs_for_main(config: object, runs: bool) -> None:
+    assert sc._trigger_runs_for_main(config) is runs
+
+
+def test_workflow_problems_accept_the_list_and_string_trigger_forms(tmp_path: Path) -> None:
+    wf = tmp_path / ".github" / "workflows" / "ci.yml"
+    wf.parent.mkdir(parents=True)
+    on_block = (
+        "on:\n  push:\n    branches: [main]\n  pull_request:\n    branches: [main]\n"
+        "  workflow_dispatch:\n"
+    )
+    assert CI_YML.count(on_block) == 1
+    for form in ("on: [push, pull_request]\n", "on: push\n"):
+        wf.write_text(CI_YML.replace(on_block, form), encoding="utf-8")
+        assert sc.workflow_problems(tmp_path) == []
 
 
 def test_workflow_problems_accept_a_setup_step_binding(tmp_path: Path) -> None:

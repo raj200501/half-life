@@ -196,12 +196,12 @@ Every changed or withdrawn claim gets a dated entry here (rule 3 of the build br
 
 - **Claims as stated:** README.md said that a result number written as digits in README.md, docs/REPORT.md, or outbound/ must match its banked artifact, or `make claimcheck` fails. docs/ARTIFACTS.md said that G10 fails on any digit inside a rendered mermaid block. docs/CLAIMS.md listed as machine-checked that every digit sequence in a results document is a claim or falls under an exemption.
 - **What changed:**
-  - README.md now limits that check to numbers outside code and outside the exemptions docs/CLAIMS.md lists. It adds that the ship check renders each document as GitHub does and fails on any number shown outside code that claimcheck did not read.
-  - docs/ARTIFACTS.md and docs/CLAIMS.md describe G10's render scan (DECISIONS.md D-075).
+  - README.md now limits that check to numbers outside code and outside the exemptions docs/CLAIMS.md lists. It adds that the ship check renders each document with cmark-gfm and fails if a numeral claimcheck skipped as code is shown as text or sits in a diagram GitHub draws.
+  - docs/ARTIFACTS.md and docs/CLAIMS.md describe G10's render scan (DECISIONS.md D-075 and D-077).
 - **Why:**
   - claimcheck masks code with a line parser that disagrees with GitHub's renderer in some forms: a fence-like line indented after a paragraph line, fence-like lines or backticks inside an HTML block, escaped backticks, and a dollar sign, code span, dollar sign that GitHub draws as math. In those forms a number GitHub shows as text passed unread.
   - The diagram scan read only ASCII digits, and only in mermaid blocks.
-  - No document used any of these forms. Review 6 found the gap (blocking finding 1, 2026-12-23), and G10 now renders every results document and fails on both.
+  - No document used any of these forms. Review 6 found the gap (blocking finding 1, 2026-12-23), and G10 now renders every results document and fails on both. A later check found two more forms, numeral entities such as `&half;` and alt or title text, which G10 also fails on (D-077).
 - **Support:** artifacts/review/latest.json; `rendered_number_problem` in tools/ship_check.py; tests/test_gate_mutations.py.
 
 ## 2026-12-23: the review count, the calibration's test count, and what the sham keeps (README.md, outbound/one-pager.md, docs/REPORT.md)

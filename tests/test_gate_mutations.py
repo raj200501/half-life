@@ -4206,6 +4206,10 @@ def test_g10_fails_on_a_number_inside_a_drawn_block(tmp_path: Path, body: str, w
         ("README.md", "Precision \\`0.912\\` on fresh cases.\n", 3),
         # GitHub draws a dollar, a code span, and a dollar as math
         ("README.md", "Precision $`0.912`$ on fresh cases.\n", 3),
+        # D-077: claimcheck checks alt, title, and aria-label text as visible, and so does the scan
+        ("README.md", 'Precision <abbr title="`0.912`">p</abbr> here.\n', 3),
+        ("README.md", '[guide](docs/CLAIMS.md "`0.912`")\n', 3),
+        ("docs/REPORT.md", '<img alt="`0.912`" src="docs/figures/headline.svg">\n', 3),
         # claimcheck reads outbound/ too, and so does the scan
         ("outbound/one-pager.md", "<div>\n~~~\nFresh-case precision 0.912.\n~~~\n</div>\n", 5),
     ],
@@ -4224,6 +4228,22 @@ def test_g10_fails_on_a_number_github_shows_but_claimcheck_masks(
     )
 
 
+@pytest.mark.parametrize("entity", ["&half;", "&#xBD;", "&frac12;", "&#189;"])
+def test_g10_fails_on_a_numeral_entity_github_shows_but_claimcheck_masks(
+    tmp_path: Path, entity: str
+) -> None:
+    """D-077: an entity that renders as a numeral is marked like a numeral, including one
+    whose name holds no digit."""
+    readme = f"# t\n\n<div>\n~~~\nPrecision {entity} on fresh cases.\n~~~\n</div>\n"
+    write_files(tmp_path, {"README.md": readme, "docs/REPORT.md": "# r\n"})
+    run_git(tmp_path, "init", "-q")
+    result = evaluate(10, context(tmp_path, setup=True))
+    assert not result.passed
+    assert result.evidence == (
+        f"README.md:5: GitHub shows {entity!r} as text, but claimcheck reads it as code"
+    )
+
+
 def test_g10_render_scan_leaves_code_comments_and_claim_values_alone(tmp_path: Path) -> None:
     """Numbers GitHub shows as code stay with the reviewer, comments are hidden, and claim
     values are checked by claimcheck itself, so none of them fails the scan."""
@@ -4235,7 +4255,8 @@ def test_g10_render_scan_leaves_code_comments_and_claim_values_alone(tmp_path: P
         "Fresh cases follow.\n    ```\n    precision 0.912\n    ```\n\n"
         "Pay $`a` and `b 3`$ later.\n\n"
         "Text <!-- note 0.912 --> here.\n\n<!--\nblock note 42\n-->\n\n"
-        "Recall <!-- claim:e0.recall -->1.000<!-- /claim --> on seeded logs.\n"
+        "Recall <!-- claim:e0.recall -->1.000<!-- /claim --> on seeded logs.\n\n"
+        "```\nx = &half;\n```\n\nRun `echo &half;` now.\n"
     )
     write_files(tmp_path, {"README.md": readme, "docs/REPORT.md": "# r\n"})
     run_git(tmp_path, "init", "-q")

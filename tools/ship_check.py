@@ -569,6 +569,14 @@ def gate_g2(ctx: Context) -> GateResult:
 
 MATRIX_PYTHON = "${{ matrix.python-version }}"
 SETUP_PYTHON_ACTIONS = ("astral-sh/setup-uv", "actions/setup-python")
+# D-077: what a job that runs make ci, the step itself, and the steps before it may set.
+MAKE_CI_JOB_KEYS = frozenset(
+    {"name", "runs-on", "timeout-minutes", "permissions", "strategy", "env", "steps"}
+)
+MAKE_CI_STEP_KEYS = frozenset({"run", "name", "env", "timeout-minutes"})
+WORKFLOW_ENV_NAMES = frozenset({"UV_PYTHON"})
+TRIGGER_FILTERS = ("paths", "paths-ignore", "branches-ignore", "tags", "tags-ignore", "types")
+MAKE_TARGET_RE = re.compile(r"make [a-z][a-z0-9-]*")
 
 
 def _workflow_expr(value: object) -> str:
@@ -580,30 +588,94 @@ def _mapping(value: object) -> dict[Any, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _workflow_triggers(data: dict[Any, Any]) -> set[str]:
-    """Event names under ``on`` (PyYAML reads a bare ``on`` key as True)."""
+def _workflow_triggers(data: dict[Any, Any]) -> dict[str, object]:
+    """Event names under ``on`` with their settings (PyYAML reads a bare ``on`` key as True)."""
     raw = data.get("on", data.get(True))
     if isinstance(raw, str):
-        return {raw}
+        return {raw: None}
     if isinstance(raw, list):
-        return {str(item) for item in raw}
-    return {str(key) for key in raw} if isinstance(raw, dict) else set()
+        return {str(item): None for item in raw}
+    return {str(key): value for key, value in raw.items()} if isinstance(raw, dict) else {}
 
 
-def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: dict[Any, Any]) -> list[str]:
+def _trigger_runs_for_main(config: object) -> bool:
+    """True when a push or pull_request trigger's settings let it run for main (D-077)."""
+    if config is None:
+        return True
+    if not isinstance(config, dict) or any(key in config for key in TRIGGER_FILTERS):
+        return False
+    branches = config.get("branches")
+    return (
+        branches is None
+        or branches == "main"
+        or (isinstance(branches, list) and "main" in branches)
+    )
+
+
+def _action(step: dict[Any, Any]) -> str:
+    """The ``owner/name`` of a step's action, without the ``@ref``."""
+    return str(step.get("uses", "")).split("@", 1)[0]
+
+
+def _setup_step_problem(position: int, raw: object) -> str | None:
+    """Why a step before make ci is not a checkout, a Python setup, or a make target (D-077)."""
+    step = _mapping(raw)
+    given = step.get("with", {})
+    allowed: frozenset[str] | None = None
+    if _action(step) == "actions/checkout":
+        allowed = frozenset({"fetch-depth"})
+    elif _action(step) in SETUP_PYTHON_ACTIONS:
+        allowed = frozenset({"python-version"})
+    if allowed is not None and set(step) <= {"uses", "name", "with"}:
+        if isinstance(given, dict) and set(given) <= allowed:
+            return None
+    elif set(step) <= {"run", "name"} and MAKE_TARGET_RE.fullmatch(
+        str(step.get("run", "")).strip()
+    ):
+        return None
+    return (
+        f"step {position + 1} runs before make ci and is not a checkout, a Python setup, "
+        "or a make target"
+    )
+
+
+def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: object) -> list[str]:
     """Why a job whose step ``index`` runs make ci does not run it on Python 3.11 and 3.12.
 
     The job must run unconditionally on a matrix whose python-version list names 3.11
     and 3.12, and every Python setting that reaches the make ci step must come from
-    ``matrix.python-version`` (review 6 B2, D-075).
+    ``matrix.python-version`` (review 6 B2, D-075). Nothing in the job may skip, replace,
+    or change the step: the job, the step, their env, and the steps before it are held to
+    short lists of keys (D-077).
     """
     problems: list[str] = []
     steps = job["steps"]
-    for where, block in (("job", job), ("make ci step", steps[index])):
+    for where, block, keys in (
+        ("job", job, MAKE_CI_JOB_KEYS),
+        ("make ci step", steps[index], MAKE_CI_STEP_KEYS),
+    ):
         if "if" in block:
             problems.append(f"the {where} has an 'if' condition")
         if block.get("continue-on-error", False) is not False:
             problems.append(f"the {where} sets continue-on-error")
+        extra = {str(key) for key in block} - keys - {"if", "continue-on-error"}
+        problems += [f"the {where} sets {key!r}" for key in sorted(extra)]
+    runs_on = job.get("runs-on")
+    if not isinstance(runs_on, str) or "${{" in runs_on:
+        problems.append("the job's runs-on is not a plain string")
+    for where, env in (
+        ("workflow", top_env),
+        ("job", job.get("env")),
+        ("make ci step", steps[index].get("env")),
+    ):
+        if env is not None and not isinstance(env, dict):
+            problems.append(f"the {where} env is not a mapping")
+        names = {str(name) for name in _mapping(env)} - WORKFLOW_ENV_NAMES
+        problems += [f"the {where} env sets {name!r}" for name in sorted(names)]
+    for position, raw in enumerate(steps[:index]):
+        found = _setup_step_problem(position, raw)
+        if found:
+            problems.append(found)
     matrix = _mapping(_mapping(job.get("strategy")).get("matrix"))
     versions = matrix.get("python-version")
     if not isinstance(versions, list) or not all(isinstance(v, str) for v in versions):
@@ -634,10 +706,9 @@ def make_ci_job_problems(job: dict[Any, Any], index: int, top_env: dict[Any, Any
         given = _mapping(step.get("with"))
         if "python-version" in given:
             settings.append(given["python-version"])
-            uses = str(step.get("uses", ""))
             if (
                 position < index
-                and uses.startswith(SETUP_PYTHON_ACTIONS)
+                and _action(step) in SETUP_PYTHON_ACTIONS
                 and _workflow_expr(given["python-version"]) == MATRIX_PYTHON
             ):
                 bound = True
@@ -654,7 +725,8 @@ def workflow_problems(clone: Path) -> list[str]:
 
     The workflow is parsed as YAML, and a job passes only if it runs a ``make ci`` step
     with its Python bound to a matrix that names both versions (``make_ci_job_problems``);
-    the workflow must run on push or pull_request (review 6 B2, D-075).
+    the workflow must run on a push or pull_request for main and set no defaults
+    (review 6 B2, D-075, D-077).
     """
     path = clone / ".github" / "workflows" / "ci.yml"
     if not path.is_file():
@@ -666,8 +738,14 @@ def workflow_problems(clone: Path) -> list[str]:
     if not isinstance(data, dict):
         return ["ci.yml is not a mapping"]
     problems: list[str] = []
-    if not _workflow_triggers(data) & {"push", "pull_request"}:
+    triggers = _workflow_triggers(data)
+    events = [event for event in ("push", "pull_request") if event in triggers]
+    if not events:
         problems.append("the workflow runs on neither push nor pull_request")
+    elif not any(_trigger_runs_for_main(triggers[event]) for event in events):
+        problems.append("no push or pull_request trigger runs for main")
+    if "defaults" in data:
+        problems.append("the workflow sets defaults")
     candidates: list[list[str]] = []
     for job in _mapping(data.get("jobs")).values():
         steps = _mapping(job).get("steps")
@@ -675,7 +753,7 @@ def workflow_problems(clone: Path) -> list[str]:
             continue
         for index, step in enumerate(steps):
             if str(_mapping(step).get("run", "")).strip() == "make ci":
-                candidates.append(make_ci_job_problems(job, index, _mapping(data.get("env"))))
+                candidates.append(make_ci_job_problems(job, index, data.get("env")))
                 break
     if not candidates:
         return [*problems, "no 'run: make ci' step"]
@@ -2363,6 +2441,7 @@ from cmarkgfm.cmark import Options
 from halflife.integrity import claimcheck
 
 DRAWN = ("mermaid", "math", "geojson", "topojson", "stl")
+ATTR = r"\b(?:alt|title|aria-label)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')"
 
 
 def render(text):
@@ -2399,7 +2478,15 @@ def masked_problem(rel, text):
         spans, out, j = values.get(i, []), [], 0
         while j < len(line):
             hidden = masked[j] == " " and not line[j].isspace()
-            if hidden and line[j].isnumeric() and not any(a <= j < b for a, b in spans):
+            hidden = hidden and not any(a <= j < b for a, b in spans)
+            entity = claimcheck.ENTITY_RE.match(line, j) if hidden else None
+            if (
+                entity
+                and masked[j : entity.end()].isspace()
+                and any(ch.isnumeric() for ch in html.unescape(entity.group()))
+            ):
+                end = entity.end()
+            elif hidden and line[j].isnumeric():
                 end = j + 1
                 while end < len(line) and masked[end] == " ":
                     if line[end].isnumeric() or (
@@ -2408,13 +2495,14 @@ def masked_problem(rel, text):
                         end += 1
                     else:
                         break
-                token = stand_in(len(where))
-                where[token] = (i + 1, line[j:end])
-                out.append(token)
-                j = end
             else:
                 out.append(line[j])
                 j += 1
+                continue
+            token = stand_in(len(where))
+            where[token] = (i + 1, line[j:end])
+            out.append(token)
+            j = end
         lines.append("".join(out))
     if not where:
         return None
@@ -2424,6 +2512,8 @@ def masked_problem(rel, text):
     probe = re.sub(r"<pre\b.*?</pre>", " ", probe, flags=re.S | re.I)
     probe = re.sub(r"<code\b.*?</code>", " ", probe, flags=re.S | re.I)
     shown = html.unescape(re.sub(r"<[^>]+>", " ", probe))
+    for attr in re.finditer(ATTR, probe, re.I):
+        shown += " " + html.unescape(attr.group(1) or attr.group(2) or "")
     for token, (number, digits) in where.items():
         if token in shown:
             return "%s:%d: GitHub shows %r as text, but claimcheck reads it as code" % (
