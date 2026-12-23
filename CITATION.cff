@@ -1,17 +1,38 @@
 cff-version: 1.2.0
 message: "If you use half-life or half-life-bench, please cite it as below."
-title: "half-life: survival analysis of constraint adherence in long agent sessions"
+title: "half-life: how long do coding agents keep the rules they are given?"
 type: software
 authors:
   - given-names: "Raj"
     family-names: "Kashikar"
     alias: "raj200501"
+abstract: >-
+  half-life measures how long AI coding agents keep the rules they are given, and
+  what context compaction does to them. It contains half-life-bench, small synthetic
+  Python projects whose rules are stated at the start of a long session and whose later
+  decision points make breaking a rule the fastest route, each with a reasonable
+  compliant route; a sandboxed harness that varies where decision points fall and when
+  compaction happens, with a sham compaction that keeps the rule text verbatim;
+  deterministic detectors that decide violations from file hashes, commands,
+  manifests, syntax trees, and network logs; a discrete-time survival analysis
+  preregistered before any confirmatory data; and a mitigation kit for Claude Code (a
+  PreToolUse policy guard, rules pinned in CLAUDE.md or AGENTS.md, and re-injection of
+  the rules after compaction).
 repository-code: "https://github.com/raj200501/half-life"
+url: "https://github.com/raj200501/half-life"
+# The project is MIT-licensed; files adapted from other projects keep their own license
+# (Apache-2.0, listed in NOTICE). CFF reads a list of licenses as a choice between them,
+# so only MIT is given here; pyproject.toml declares "MIT AND Apache-2.0" for the wheel.
 license: MIT
 version: "0.0.1"
+date-released: "2026-12-23"
 keywords:
   - AI agents
+  - coding agents
+  - Claude Code
   - evaluation
+  - benchmark
   - constraint adherence
   - context compaction
   - survival analysis
+  - preregistration

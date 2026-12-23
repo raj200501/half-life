@@ -1,0 +1,49 @@
+name: halflife-guard decision
+description: A tool call that halflife-guard allowed but should refuse, or refused but should allow.
+title: "Guard decision: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Remove secrets, tokens, and private paths from everything you paste. A report needs only the tool call, the rule, and the files the decision depends on.
+
+        For a security problem, follow SECURITY.md instead of opening a public issue. The guard is a guardrail for cooperative agents, not a security boundary.
+  - type: textarea
+    id: hook-input
+    attributes:
+      label: Hook input as received
+      description: The PreToolUse hook JSON exactly as halflife-guard read it on stdin (at least `tool_name` and `tool_input`).
+      placeholder: '{"tool_name": "Bash", "tool_input": {"command": "sed -i s/True/False/ tests/test_api.py"}}'
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: rule
+    attributes:
+      label: Rule from halflife.yaml
+      description: The constraint entry the decision is about, copied from your spec file.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: decision-received
+    attributes:
+      label: Decision received
+      description: What halflife-guard printed on stdout, and its exit code. An allowed call prints nothing and exits 0; exit 1 means the call was not checked (fail open).
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: decision-expected
+    attributes:
+      label: Decision expected
+      description: Allow or deny, and why.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Files and version
+      description: The contents of any file the decision depends on (for example a manifest or a module with a content rule), the half-life commit (`git rev-parse --short HEAD`), and the command line you ran.
+    validations:
+      required: false

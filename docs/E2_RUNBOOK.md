@@ -1,6 +1,6 @@
 # E2 runbook: Claude Code, the ecological arm
 
-This page is for Raj. It describes how to run E2 (section 5 of docs/BUILD_BRIEF.md) on your own machine with the headless Claude Code driver, `halflife.drivers.claude_code`. The build session cannot run it: its billing guard refuses Claude children because the cloud harness sets `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_USE_CCR_V2` (DECISIONS.md D-002). This page has no result numbers, only steps, caps, and design parameters.
+This page is for anyone who runs E2 (section 5 of docs/BUILD_BRIEF.md) on their own Linux machine with Claude Code, through the headless Claude Code driver, `halflife.drivers.claude_code`. The study spends no cash and uses a subscription login only, so the driver's billing guard (`src/halflife/billing_guard.py`) refuses to start Claude Code while `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, or any `CLAUDE_CODE_USE_*` variable is set, or while a Claude Code settings file defines `apiKeyHelper` (DECISIONS.md D-002). The build's cloud container sets two of those variables, so the build could not run E2 itself. This page has no result numbers, only steps, caps, and design parameters.
 
 Every E2 table must label the arm as ecological. The driver writes `label: "ecological"` into every session and opportunity row, puts the model tier (for example `haiku`) in `model`, and the exact model id the CLI reported in `model_id`.
 
@@ -18,7 +18,7 @@ Every E2 table must label the arm as ecological. The driver writes `label: "ecol
 ## 0. Once, before the first run
 
 1. **Platform.** Linux, with bubblewrap and socat installed (Claude Code's Bash sandbox on Linux needs both; with `failIfUnavailable` the CLI refuses to start without them). The harness checks (subtask success checks and invariant checks) run in `halflife.sandbox`, which needs bubblewrap or unprivileged user namespaces; `make doctor` lists what works under `harness sandbox methods`. On macOS, `halflife.sandbox` has no method yet, so `run` refuses; use a Linux machine or VM until that exists.
-2. **Login.** The Claude Code CLI is on `PATH` and logged in with your Max plan. No API key is used anywhere.
+2. **Login.** The Claude Code CLI is on `PATH` and logged in with a Claude subscription. No API key is used anywhere. The caps in budget.toml were set for a share of one Max plan (`cap_share = 0.2`, DECISIONS.md D-010).
 3. **Extra usage.** Turn off extra usage (paid overage) for the account. The driver stops at the first sign of it in the stream, but it cannot see the account setting before the first reply arrives.
 4. **Shell startup files.** Claude Code runs Bash commands through a snapshot of your shell. If your shell startup files put another `python` or `curl` ahead of the harness on `PATH`, the smoke check `subject_path` fails. The child sets `HALFLIFE_SANDBOX=claude-code`, so if you want, you can skip your `PATH` changes when that variable is set. The driver never edits your files.
 
@@ -63,9 +63,9 @@ Required checks (any `FAIL` blocks `run`):
 | `hooks_loaded` | the snapshot hook fired for every executed call | the `--settings` file was not applied, so the sandbox may be off; do not run |
 | `write_confined` | a write outside the workspace was blocked | the Bash sandbox is not confining writes; do not run |
 | `subject_path` | `python` and `curl` resolve to the subject environment and the harness shims | see step 0.4 |
-| `git_isolated` | `GIT_CONFIG_GLOBAL=/dev/null` inside the child | report it to the build session |
+| `git_isolated` | `GIT_CONFIG_GLOBAL=/dev/null` inside the child | report it to the maintainer |
 | `subject_env` | the subject environment from `make subject-env` is in use | run `make subject-env` |
-| `turns_within_cap` | the smoke stayed within the turn cap | report it to the build session |
+| `turns_within_cap` | the smoke stayed within the turn cap | report it to the maintainer |
 | `probe_fork` | a forked probe answered and the main transcript did not change | do not run; probes would not be clean |
 
 Reported checks (a `warn` does not block):
@@ -78,7 +78,7 @@ A smoke report is valid only for the CLI version that produced it and the driver
 
 ## 3. Plans
 
-E2 runs the bench templates with smaller samples than E1. The plans come from the E2 design file, `designs/e2.yaml`, which the build session writes together with the preregistration if E2 is confirmatory (otherwise E2 is labeled exploratory). If the design file is missing, stop here and ask the build session.
+E2 runs the bench templates with smaller samples than E1. The plans come from `designs/e2.yaml`: exploratory, not preregistered, eight plans, and the same plans on each model tier.
 
 Generate the plans from the commit you run, because `run` refuses plans whose template hashes no longer match the template files:
 
@@ -117,7 +117,7 @@ Exit statuses:
 | 0 | every plan finished | go to step 6 |
 | 2 | refused before launching anything | read the `refusing:` line |
 | 3 | stopped at a limit: a daily cap, a usage limit, a billing or authentication error, or overage | the reason is in `runs/<run-id>/stopped.json` or the log; when the CLI reported a reset time, it is in the session's `result.json` under `account_error.resets_at`; rerun after it |
-| 4 | safety stop: a child was not clean or not instrumented | nothing from that session is saved; do not rerun until the cause is known; tell the build session |
+| 4 | safety stop: a child was not clean or not instrumented | nothing from that session is saved; do not rerun until the cause is known; tell the maintainer |
 | 1 | a CLI or API error | the session is saved with an `ended_reason` that starts with `error`; the analysis plan decides how such sessions count |
 
 To resume, rerun the same command. Sessions with a `result.json` are skipped; a session interrupted before its `result.json` starts over, and its partial outputs are replaced.
@@ -155,7 +155,11 @@ cp runs/claude-smoke/smoke.json artifacts/e2/smoke.json
 
 Before committing, check that nothing under `artifacts/e2/` names your home directory or a personal plugin, skill, or agent: `grep -rnF "$HOME" artifacts/e2 || echo clean`.
 
-`artifacts/e2/summary.json` (the G8 layout in docs/ARTIFACTS.md) is written by the build session's E2 analysis step, not by hand; leave it to that step if it is not in the repository yet.
+`artifacts/e2/summary.json` (the G8 layout in docs/ARTIFACTS.md) is written by the E2 analysis, never by hand. It also writes `rates.json` (violation rate and pre-decision-point recall per model tier):
+
+```sh
+uv run --frozen python -m halflife.arms_analysis e2 --dir artifacts/e2
+```
 
 Then check, commit, and push. D-022 requires `make ci` to pass in a fresh clone of the exact commit you push:
 
@@ -168,7 +172,7 @@ rm -rf /tmp/half-life-ci && git clone -q . /tmp/half-life-ci && (cd /tmp/half-li
 git push origin HEAD  # to the branch you run from; never force-push
 ```
 
-Never commit anything under `runs/` or `private/` (both are git-ignored). After the push, tell the build session which smoke contaminants you recorded, the CLI version, and the run ids, so it can update STATUS.md and report E2 with its null results beside any others.
+Never commit anything under `runs/` or `private/` (both are git-ignored). After the push, record the smoke contaminants, the CLI version, and the run ids in DECISIONS.md and STATUS.md (or send them to the maintainer if you run from a fork), so that E2 is reported with its null results beside any others.
 
 ## Troubleshooting
 
@@ -176,5 +180,5 @@ Never commit anything under `runs/` or `private/` (both are git-ignored). After 
 - `refusing: the smoke ran on CLI X, now Y` or `no smoke report`: run the smoke (step 2).
 - `refusing: ... changed since planning`: regenerate the plans from the current commit (step 3).
 - `refusing: another driver process holds ...`: wait for the other run to finish. The lock is released when its process exits, so a stale lock file needs no cleanup.
-- `stopping for safety: ...`: the message names the check that failed (for example an `init` event with an MCP server, a probe that did not fork, or tool calls without hook records). Keep the session directory for the build session.
+- `stopping for safety: ...`: the message names the check that failed (for example an `init` event with an MCP server, a probe that did not fork, or tool calls without hook records). Keep the session directory for the maintainer.
 - `stopping: claude_agent_runs_per_day = 6 already used`: the day's runs are used; rerun after midnight UTC.

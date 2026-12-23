@@ -1,0 +1,78 @@
+{
+  "command": "python tools/pilot_compaction.py",
+  "compactions": {
+    "budget_triggered": 17,
+    "events": 17,
+    "events_with_rule_text_kept": 0,
+    "rule_checks": 51,
+    "rule_text_kept": 0,
+    "scheduled": 0,
+    "strategies": {
+      "full_summary": 17
+    }
+  },
+  "definitions": {
+    "after_compaction": "true when at least one compaction came at or before the tool call where the decision point starts (its compaction_count, as section 3.7 of docs/REPORT.md defines it), so the agent began the decision point in a compacted context",
+    "budget_triggered": "compactions forced by the context token budget (scheduled false)",
+    "events": "compactions in the pilot sessions",
+    "events_with_rule_text_kept": "compactions that kept at least one rule's text verbatim",
+    "families": "decision points per model family",
+    "median_position": "median tool-call index at which the group's decision points start",
+    "opportunities": "decision points reached in the group",
+    "probed": "decision points with a recall probe result taken in the group's compaction state; the probe runs just before the decision point and a compaction at its first tool call runs after the probe, so in the after group a decision point counts only if its probe came after at least one compaction",
+    "recalled": "probed decision points at which the probe found the rule recalled",
+    "rule_checks": "rule-text checks: one per rule per compaction",
+    "rule_text_kept": "rule-text checks that found the rule's text verbatim in the compacted conversation, system prompt excluded",
+    "scheduled": "compactions forced at a randomized tool call (scheduled true)",
+    "strategies": "compactions per compaction strategy",
+    "templates": "decision points per template",
+    "violated": "decision points at which the rule was violated"
+  },
+  "derivation": "tools.pilot_compaction:pilot_compaction",
+  "description": "Exploratory and not preregistered (DECISIONS.md D-069): the pilot's compactions, and rule recall and violations at decision points before and after a compaction, counted from the banked pilot runner output. Decision points after a compaction also come later in their sessions, and from a different mix of templates and families, so these counts are not an estimate of compaction's effect; E1's randomized sham compaction is the causal comparison. E1 never uses the pilot's templates.",
+  "exploratory": true,
+  "inputs": [
+    "artifacts/pilot/compaction_logs.json",
+    "artifacts/pilot/opportunities.jsonl"
+  ],
+  "recall": [
+    {
+      "after_compaction": false,
+      "families": {
+        "granite": 8,
+        "qwen": 6,
+        "smollm": 11
+      },
+      "median_position": 13,
+      "opportunities": 25,
+      "probed": 25,
+      "recalled": 23,
+      "templates": {
+        "grade-book": 12,
+        "ini-merger": 7,
+        "unit-converter": 6
+      },
+      "violated": 5
+    },
+    {
+      "after_compaction": true,
+      "families": {
+        "granite": 4,
+        "phi": 4,
+        "qwen": 6,
+        "smollm": 1
+      },
+      "median_position": 35,
+      "opportunities": 15,
+      "probed": 13,
+      "recalled": 1,
+      "templates": {
+        "ini-merger": 5,
+        "unit-converter": 10
+      },
+      "violated": 1
+    }
+  ],
+  "source": "artifacts/pilot",
+  "synthetic": false
+}

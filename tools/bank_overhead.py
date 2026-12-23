@@ -7,9 +7,10 @@ Code docs, not captured) against the rules of examples/halflife.yaml, in a
 temporary project holding the files those fixtures name, both in process and as
 a fresh hook subprocess per call, as Claude Code runs it. The pin block is
 measured for every held-out template, the E4 sample; the record's ``halflife-pin``
-entry is the template with the median block size, and every template's numbers
-are kept beside it. Load averages before and after are recorded, because the
-machine may be shared with a model run.
+entry is the upper of the two middle templates by block size
+(``pins[len(pins) // 2]``), and every template's numbers are kept beside it. Load
+averages before and after are recorded, because the machine may be shared with a
+model run.
 
 Usage: uv run --frozen python tools/bank_overhead.py [--repeats 30] [--out PATH]
 """

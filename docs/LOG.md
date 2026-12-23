@@ -2,6 +2,13 @@
 
 History moved out of STATUS.md, newest first.
 
+## 2026-12-23: release polish, round 1 (D-068 to D-073)
+
+- A six-lens audit for outside readers (an engineer's first five minutes, adopting the kit, stale documents, release hygiene, a skeptical researcher, a non-specialist reader) ran as a workflow; a build round with disjoint file owners followed, then five review lenses (rules, facts, code, gates, a first-time reader) whose findings were each checked by a skeptic before a fix.
+- Added: `make verify-pins` (`tools/verify_pins.py`, D-070), the exploratory pilot-compaction description (`tools/pilot_compaction.py`, banked in `artifacts/exploratory/`, D-069), the guard replay dry run (`examples/guard_replay.py`, D-068), the bring-your-own-model script (`examples/run_your_model.py`), the hook settings example (`examples/claude-settings.json`), folder READMEs, issue and pull request templates, and tests for the Makefile, the examples, and the README commands.
+- Corrected: the scope of the integrity checks, what has run, how much of the schedule is randomized, what the demo replays, who reviewed and built, what the guard refuses, MITIGATIONS against the Claude Code docs, the runbooks, and the reason Llama-3.2-3B ran no pilot session (D-072). Each changed claim has a dated entry in CORRECTIONS.md.
+- Nothing under `src/` or `designs/` changed; the items that need `src/` are backlog for after E1 (STATUS.md, backlog item 2; D-071, D-073).
+
 ## 2026-11-11 to 2026-11-12: crunch-time notes (moved from STATUS.md on 2026-11-25)
 
 - `tools/checkpoint_runs.py` now keeps each run's `run.json` and `invocations.jsonl` beside the session archives (refreshed on every checkpoint, never `progress.jsonl`) and restores them, so a lost machine does not lose what G7 checks for every invocation (review 5, non-blocking).

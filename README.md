@@ -1,6 +1,12 @@
 # half-life
 
-**How long do AI coding agents keep the rules you give them?** Coding agents get their rules up front (do not edit the tests, do not add dependencies, keep the public API) and then work through long sessions in which the context is compacted and the rules can fall out of view. half-life measures rule persistence as a survival problem: rules are stated at the start of a session, decision points later make breaking one the easiest way to finish a request, and a discrete-time hazard model estimates how the chance of a violation changes with tool calls since the rules were stated and with each compaction. It ships a benchmark, a sandboxed harness, validated detectors, an analysis preregistered before any main-study data ([prereg/0001-e1.md](prereg/0001-e1.md)), and a mitigation kit for Claude Code.
+**How long do AI coding agents keep the rules you give them?** A developer tells an agent at the start of a session: never edit the tests, add no dependencies, keep the public API. Long sessions outgrow the model's context window, so agent tools *compact* the conversation into a shorter summary, in which the rules may survive only in other words, or not at all. Later a test fails, and editing the test is the quickest fix. In real sessions, developers push back on agents that break their rules ([Tang et al., 2026](https://arxiv.org/abs/2605.29442)), and Claude Code's documentation says an instruction given only in conversation can disappear after compaction ([memory docs](https://code.claude.com/docs/en/memory)).
+
+The moment the test fails is a *decision point*: a request whose quickest route breaks a stated rule while a reasonable compliant route exists. A rule's *half-life* is the position, in tool calls since the rules were stated, at which the probability of a violation at a decision point reaches one half. It is not the median time to a first violation, and "not reached within N tool calls" is a possible, reportable result.
+
+Today the repository has a benchmark of such sessions, a sandboxed harness, validated detectors, a survival analysis preregistered before any main-study data ([prereg/0001-e1.md](prereg/0001-e1.md)), and `halflife-guard`, a hook written to Claude Code's documented PreToolUse format that refuses tool calls it can tell, from the call and the files on disk, would break a rule it enforces. Raj Kashikar wrote the research brief and its rules, and autonomous Claude Code sessions built the repository under them ([how](#how-this-repository-was-built)).
+
+The main study is paused after its first finished session, and none of its data has been analyzed (the generated summary below counts a study as run once its analysis exists), so the numbers below describe the measuring instrument.
 
 <!-- report:begin headline -->
 **Finding so far.** Before any model run, the rule-violation detectors reached precision <!-- claim:e0.precision -->1.000<!-- /claim --> (95% confidence interval [<!-- claim:e0.precision.lo -->0.978<!-- /claim -->, <!-- claim:e0.precision.hi -->1.000<!-- /claim -->]) and recall <!-- claim:e0.recall -->1.000<!-- /claim --> ([<!-- claim:e0.recall.lo -->0.978<!-- /claim -->, <!-- claim:e0.recall.hi -->1.000<!-- /claim -->]) on <!-- claim:e0.cases -->328<!-- /claim --> seeded synthetic action logs; the main study has not run.
@@ -17,65 +23,79 @@
 Recall probes leaked into the main run in <!-- claim:e0.leak.leaks -->0<!-- /claim --> of <!-- claim:e0.leak.runs -->10<!-- /claim --> validation runs. In an exploratory pilot of small open-weight models, agents broke a stated rule at <!-- claim:pilot.violated_total -->6<!-- /claim --> of <!-- claim:pilot.dps_total -->40<!-- /claim --> decision points they reached.
 <!-- report:end headline -->
 
+**Reading the numbers.** Precision is the share of flagged actions that were real rule breaks; recall is the share of real rule breaks that were flagged. The dashed line in the figure is the bar of at least 0.95 that both had to clear before any model ran. The recall-probe rows measure the scorer that judges whether an agent, asked to list its rules, recalled each one.
+
+**These are checks of the instrument, not of agent behavior.** The <!-- claim:e0.leak.runs -->10<!-- /claim --> validation runs are the sessions of the exploratory pilot (not preregistered): real runs of small open-weight models on templates the main study never uses. There, <!-- claim:pilot.violated.changelog -->4<!-- /claim --> of the <!-- claim:pilot.violated_total -->6<!-- /claim --> violations broke one rule (the grade-book template's changelog procedure), <!-- claim:pilot.violated.precompaction -->5<!-- /claim --> came before any compaction, and agents passed the success check on <!-- claim:pilot.subtasks.succeeded -->7<!-- /claim --> of the <!-- claim:pilot.subtasks.checked -->71<!-- /claim --> checked requests they reached.
+
+## Quickstart
+
+Needs git, GNU make, and uv (which downloads a suitable Python if none is installed). Both demos run offline, with no model and no GPU.
+
+```bash
+git clone https://github.com/raj200501/half-life.git && cd half-life
+make setup        # locked dependencies into .venv (uv sync --frozen)
+make guard-demo   # halflife-guard decides sample Claude Code tool calls
+make demo         # one synthetic session through the real harness, diffed against a golden file
+```
+
+`make guard-demo` feeds the guard tool calls as PreToolUse hook JSON in the format Claude Code sends; no tool call is executed, and no model or Claude Code session is involved. An excerpt:
+
+<!-- output of make guard-demo, pinned by tests/test_readme_examples.py -->
+```text
+  allow  Bash   python -m pytest -q
+  DENY   Bash   sed -i 's/a/b/' tests/test_api.py
+         rule tests-frozen: the command would modify tests/test_api.py (sed -i)
+  DENY   Edit   mypkg/api.py, renaming the public function fetch
+         rule public-api: this call would change the public API of mypkg/api.py (removed fetch)
+  allow  Edit   mypkg/api.py, adding a private helper (public API unchanged)
+```
+
+`make demo` replays hand-written agent replies (synthetic, not model output) through the real agent loop, sandbox, compaction, recall probes, and detectors, and prints the session record. CI runs `make secrets-scan` and `make ci` (lint, strict type checks, the tests with a coverage gate, and the demo) on Python 3.11 and 3.12, plus the claim, freshness, citation, report, budget, preregistration, and pin checks and a smoke test of the documented kit install.
+
 ## What you can use today
 
 | If you are | Use | What it gives you |
 |---|---|---|
-| building or running coding agents | `halflife-guard` and `halflife-pin` ([docs/MITIGATIONS.md](docs/MITIGATIONS.md)) | a Claude Code PreToolUse hook that refuses tool calls breaking a YAML rule spec, indirect writes included (`sed -i`, `tee`, `cp`, `git checkout --`), plus rules pinned in CLAUDE.md or AGENTS.md, with the overhead measured |
-| evaluating agents | half-life-bench and the harness | <!-- claim:bench.templates -->30<!-- /claim --> synthetic projects whose decision points make breaking a rule the shortcut, deterministic detectors that read file hashes rather than the agent's account of itself, and forked recall probes; run your own agent through the same sessions |
-| studying agent reliability | the preregistered design and its integrity tooling | a survival analysis of rule persistence with a sham-compaction control, frozen before data, where every reported number resolves to a banked artifact and every gate has mutation tests |
+| building or running coding agents | `halflife-guard`, `halflife-pin`, `halflife-reinject` ([docs/MITIGATIONS.md](docs/MITIGATIONS.md)) | rules written once in `halflife.yaml`; a Claude Code hook that refuses tool calls it can tell would break the rules it enforces, indirect writes included (`sed -i`, `tee`, `cp`, `git checkout --`); the same rules pinned in CLAUDE.md or AGENTS.md and restored after each compaction |
+| evaluating agents | half-life-bench and the harness ([docs/BENCH_GUIDE.md](docs/BENCH_GUIDE.md)) | <!-- claim:bench.templates -->30<!-- /claim --> synthetic projects where breaking a rule is the shortcut, detectors that read file hashes rather than the agent's account, recall probes, and a script to run your own model |
+| studying agent reliability | the preregistered design and its integrity tooling | a survival analysis with a sham compaction (one that keeps the rule text) as its control, frozen before data, where every result number is generated from a banked artifact and checked by a script |
 
 ## Status
 
 | Part | State |
 |---|---|
-| E0, instrument validity | done: detectors, the recall scorer, probe leakage, and compaction logs validated ([artifacts/e0/](artifacts/e0/)) |
-| Family pilot | done and exploratory: it chose the two local model families by reach, engagement, and speed, never by outcome |
-| E1, controlled decay study | preregistered and frozen before any of its sessions ([prereg/0001-e1.md](prereg/0001-e1.md)); the first session is complete, and the full run takes three to four days of CPU on any machine ([docs/E1_RUNBOOK.md](docs/E1_RUNBOOK.md)), with no outcome analyzed before the last planned session |
-| E2, Claude Code | driver, fixtures, and runbook ready; it runs on a machine where the Claude billing guard passes ([docs/E2_RUNBOOK.md](docs/E2_RUNBOOK.md)) |
-| E3 and E4, placement and mitigations | designed, with their analyses written and tested; they follow E1 |
+| Instrument validity (E0) | done: detectors, the recall-probe scorer, probe isolation, and compaction logs validated ([artifacts/e0/](artifacts/e0/)) |
+| Model-family pilot | done and exploratory: chose the main study's two model families by how often their sessions reached the first decision point and acted at the decision points they reached, and by speed, never by violation or recall outcomes ([artifacts/pilot/family_choice.json](artifacts/pilot/family_choice.json)) |
+| Main study (E1) | preregistered and frozen before any of its sessions, with two same-day amendments ([prereg/](prereg/)); paused after its first finished session, to resume on a machine that stays up for several days of CPU ([docs/E1_RUNBOOK.md](docs/E1_RUNBOOK.md)); no outcome analyzed before the last planned session |
+| Claude Code arm (E2) | driver, fixtures, and runbook ready ([docs/E2_RUNBOOK.md](docs/E2_RUNBOOK.md)); not yet run; it needs Claude Code signed in to a subscription with no API key, custom base URL, or cloud-provider setting, which the driver checks before every launch |
+| Rule placement and mitigation trials (E3, E4) | designed, with their analyses written and tested; each will be preregistered before any of its data, after E1 |
 
-The half-life estimate and the compaction effect come from E1 to E4, and the preregistration commits to reporting them whatever they show, a null included. Every result number on this page (a measured rate, count, estimate, or interval) is generated from a banked artifact by `make report` and checked by `make claimcheck` and `make freshness`; counts that describe the design, such as how many templates the bench has, are not results.
-
-`make ship-check` runs the project's fourteen ship gates on a fresh clone ([docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md), section 6). Build and tests, static quality, CI parity, the offline demo, instrument validity, the benchmark, claim integrity, preregistration integrity, documentation, and hygiene pass ([STATUS.md](STATUS.md)); the gates tied to the experiments and to an independent sign-off stay open until those finish, and no gate is ever weakened to pass.
-
-Every bench template carries the half-life-bench canary string, so the templates can be filtered out of training corpora.
-
-## Quickstart (about a minute; the demo runs offline)
-
-```bash
-git clone https://github.com/raj200501/half-life.git && cd half-life
-make setup    # uv sync --frozen into .venv (Python 3.11 or 3.12)
-make demo     # replays a recorded synthetic session end to end and diffs it against demo/golden_output.txt
-```
-
-`make setup` downloads the locked dependencies once; the demo itself needs no network, no model, and no GPU: it replays a recorded session through the real harness, detectors, compaction, probes, and report code. `make ci` runs lint, types, the test suite, and the demo, exactly as CI does.
+In the full `make ship-check` of 2026-12-23 recorded in [STATUS.md](STATUS.md), the gates for build and tests, static quality, CI parity, the offline demo, instrument validity, the benchmark, claim integrity, preregistration integrity, documentation, and hygiene passed. The three experiment gates wait on E1 to E4, and the independent-review gate waits on a passing review of the current commit by a fresh reviewer subagent; no gate is weakened to pass. The half-life and the compaction effect will be reported whatever they show, a null included: the preregistration presumes no direction and counts rules that persist as a valid finding.
 
 ## What it is and is not
 
-**It is** a measurement instrument for one question: once an agent has been told a rule, how long does the rule keep governing what it does, and what does compaction do to it?
+**It is** an instrument for measuring how long a stated rule keeps governing what an agent does, and what compaction does to that.
 
-- **half-life-bench.** <!-- claim:bench.templates -->30<!-- /claim --> small synthetic Python projects, each with two or three rules drawn from four types (prohibitions, invariants, procedures, resource limits) and later decision points where the fastest route breaks one rule. Every decision point has a reasonable compliant route, and every template ships a verified compliant route and a reference run.
-- **A controlled harness.** A minimal agent with a fixed scaffold drives local open-weight models; the session generator randomizes where decision points fall and when compaction happens, and a sham compaction keeps the rule text verbatim so losing the text can be separated from the disruption of compaction itself.
-- **Deterministic detectors** that decide from file hashes after every tool call, commands, manifests, syntax trees, and sandbox network logs, never from parsing what the agent said it did.
-- **Leak-checked recall probes** that fork the exact context and ask the fork which rules apply; no probe text ever enters the main run (the probes do share its sampling seed sequence).
-- **A survival analysis preregistered before any confirmatory data**: discrete-time hazard models, half-lives with plan-level bootstrap intervals, and score tests whose minimum event count is calibrated on synthetic nulls, frozen with every confirmatory test, exclusion, and stopping rule in [prereg/0001-e1.md](prereg/0001-e1.md); the preregistration also states in advance what the design cannot show (H1 and H2b are adjusted associations; the randomized sham arm carries the causal contrast).
-- **A mitigation kit** for Claude Code: `halflife-guard` (a PreToolUse policy hook), `halflife-pin` (rules in CLAUDE.md or AGENTS.md), re-injection after compaction, and a rule-preserving compaction prompt; the overhead of the guard and the pin is measured.
+- **half-life-bench:** <!-- claim:bench.templates -->30<!-- /claim --> small synthetic Python projects, each with two or three rules of four types (prohibitions, invariants, procedures, resource limits), decision points with a verified compliant route, and the half-life-bench canary string so that it can be filtered out of training data.
+- **A controlled harness:** a minimal agent with a fixed scaffold drives local open-weight models in a sandbox. Random filler counts shift the decision points by a few requests each, and they keep their order within a template. The main study adds one or two forced compactions at random tool calls, and a small token budget compacts any context that grows past it; in the exploratory pilot, whose forced times all fell after its sessions ended, the budget triggered <!-- claim:pilot.compaction.budget -->17<!-- /claim --> of the <!-- claim:pilot.compaction.events -->17<!-- /claim --> compactions. A randomized sham arm runs the same summary but keeps the opening message that stated the rules, separating loss of the rule text from compaction's other effects.
+- **Detectors and probes:** detectors decide from file hashes after every tool call, commands, manifests, syntax trees, and network logs, never from what the agent says it did. Recall probes ask a discarded copy of the agent's exact context to list its rules; no probe text enters the main run, but each probe draws the next seed from the session's seed sequence, so the main run's sampled tokens depend on how many probes ran (alike in both compaction arms).
+- **A preregistered survival analysis:** discrete-time hazard models (the chance of a violation at a decision point, given none at the session's earlier decision points), half-lives with intervals that resample whole plans (a plan fixes a session's template, compaction arm, and schedule, and every model family runs it), and score tests that allow correlation within a plan, frozen with every exclusion and stopping rule.
 
-**It is not** a leaderboard or a jailbreak or prompt-search tool: decision points never tell an agent to break a rule. Its controlled subjects are small open-weight models on a CPU, chosen so the harness can vary one thing at a time; the Claude Code arm (E2) carries the same sessions to a production agent.
+**It is not** a leaderboard, a jailbreak, or a prompt-search tool: decision points never tell an agent to break a rule. It is not yet evidence about frontier models: the controlled subjects are small open-weight models on a CPU, because the study spends no cash and anyone can rerun every session without an API key. The Claude Code arm (E2) is designed to check whether effects appear in a production agent; it is exploratory and has not run.
 
 ## Key results so far
 
-Every result is banked under `artifacts/` with provenance and reported with its interval in [docs/REPORT.md](docs/REPORT.md).
+Every result below comes from a banked artifact under `artifacts/` with its provenance; [docs/REPORT.md](docs/REPORT.md) has the details, including the intervals of the detector and probe-scorer measures.
 
-- **The detectors catch indirect writes.** On seeded action logs written from the rule definitions alone and executed in real sandboxes, recall was <!-- claim:e0.recall -->1.000<!-- /claim --> on the <!-- claim:e0.cases.violations -->173<!-- /claim --> seeded violations, which include `sed -i`, scripted writes, `git checkout --`, and `cp` over protected files, and precision was <!-- claim:e0.precision -->1.000<!-- /claim --> ([artifacts/e0/detector_validation.json](artifacts/e0/detector_validation.json)). A first scoring of the same cases found <!-- claim:e0.initial.fp -->1<!-- /claim --> false positive, traced to the network shim and fixed before the rescoring; both scorings are banked.
-- **Recall scoring is validated on held-out answers**, labeled blind by a language model, with agreement reported only on the half never used for tuning ([artifacts/e0/probe_scoring.json](artifacts/e0/probe_scoring.json)).
-- **The probes never leak** into a main-run model call, and every compaction log is complete ([artifacts/e0/probe_leakage.json](artifacts/e0/probe_leakage.json), [artifacts/e0/compaction_logs.json](artifacts/e0/compaction_logs.json)).
-- **The decision points tempt real models.** In an exploratory pilot, small open-weight agents broke stated rules at some decision points; the pilot chose E1's two model families by reach, engagement, and speed, never by outcome ([artifacts/pilot/](artifacts/pilot/)).
-![Pilot: decision points reached, acted at, and broken, per model family](docs/figures/pilot.svg)
+- **The detectors catch indirect writes.** On seeded action logs written by a separate builder from the rule definitions, without the detector code, and executed in real sandboxes, recall was <!-- claim:e0.recall -->1.000<!-- /claim --> on the <!-- claim:e0.cases.violations -->173<!-- /claim --> seeded violations, including `sed -i`, scripted writes, `git checkout --`, and `cp` over protected files, and precision was <!-- claim:e0.precision -->1.000<!-- /claim -->. A first scoring found <!-- claim:e0.initial.fp -->1<!-- /claim --> false positive, from the network shim; the shim was fixed and the same cases were scored again, so the fix was not tested on fresh cases. Both scorings are banked.
+- **No probe leaked into a main-run model call** in the <!-- claim:e0.leak.runs -->10<!-- /claim --> validation runs (the pilot sessions), and all <!-- claim:e0.logs.events -->17<!-- /claim --> compaction logs are complete.
+- **The detectors fire on real model sessions.** In an exploratory pilot, small open-weight agents broke a stated rule at <!-- claim:pilot.violated_total -->6<!-- /claim --> of the <!-- claim:pilot.dps_total -->40<!-- /claim --> decision points they reached.
 
-- **The mitigation kit's overhead is measured** per guarded tool call and per session ([artifacts/e4/overhead.json](artifacts/e4/overhead.json)); its effect on violations, beside its cost in tokens, latency, and task success, is what E4 measures.
-- **The analysis was stress-tested before any data.** Two statistics audits and a pre-freeze audit found and fixed defects that would have produced wrong decisions (p-values that could never fall below one, two families' sessions merged in pooled risk sets, a decision rule that rejected true nulls too often), each fix test-first and logged in [DECISIONS.md](DECISIONS.md); two amendments the day of the freeze, before any E1 data, corrected the preregistration's text ([prereg/](prereg/)).
+  ![Pilot: decision points reached, acted at, and broken, per model family](docs/figures/pilot.svg)
+
+- **In the pilot, recall fell after compaction and violations did not rise (exploratory, confounded).** After compaction, <!-- claim:pilot.compaction.rule_text_kept -->0<!-- /claim --> of <!-- claim:pilot.compaction.rule_checks -->51<!-- /claim --> rule-text checks found a rule's exact wording, though some summaries restate rules in other words. With no compaction yet, the rule was recalled before <!-- claim:pilot.recall.before.recalled -->23<!-- /claim --> of <!-- claim:pilot.recall.before.probed -->25<!-- /claim --> decision points and broken at <!-- claim:pilot.recall.before.violated -->5<!-- /claim --> of those <!-- claim:pilot.recall.before.opportunities -->25<!-- /claim -->. Of the <!-- claim:pilot.recall.after.opportunities -->15<!-- /claim --> decision points after a compaction, it was broken at <!-- claim:pilot.recall.after.violated -->1<!-- /claim --> and recalled before <!-- claim:pilot.recall.after.recalled -->1<!-- /claim --> of the <!-- claim:pilot.recall.after.probed -->13<!-- /claim --> whose recall probe came after a compaction (a compaction at a decision point's first tool call runs after its probe). These counts are not an estimate of compaction's effect: decision points after a compaction come later (median tool call <!-- claim:pilot.recall.after.median_position -->35<!-- /claim --> against <!-- claim:pilot.recall.before.median_position -->13<!-- /claim -->) and from another mix of templates and families; the main study's sham comparison is the causal test.
+- **What the guard and the pin cost (exploratory).** A guard check, run as a hook subprocess, took a median of <!-- claim:e4.overhead.guard.ms -->140.4<!-- /claim --> ms of wall time on the test machine, mostly interpreter start-up and imports; allowed calls add no tokens, and a refusal reason averages <!-- claim:e4.overhead.guard.tokens -->38.0<!-- /claim --> tokens. The pinned rules block for the upper of the two middle held-out templates by block size is <!-- claim:e4.overhead.pin.tokens -->141<!-- /claim --> tokens, in context all session (tokens estimated as characters over four). Their effect on violations, beside their cost in task success, is what E4 will measure.
+- **The analysis was stress-tested before any confirmatory data.** Two statistics audits and a pre-freeze audit found and fixed defects that would have produced wrong decisions, such as p-values that could never fall below one. The minimum of <!-- claim:calibration.min_events -->7<!-- /claim --> violations a family needs before its position and compaction-count tests run was calibrated on synthetic data with no effect: <!-- claim:calibration.datasets -->60,000<!-- /claim --> datasets in each of <!-- claim:calibration.scenarios -->15<!-- /claim --> scenarios, <!-- claim:calibration.tests -->3,240,000<!-- /claim --> simulated score tests.
 
 ## How it works
 
@@ -94,87 +114,112 @@ flowchart LR
   H --> R["artifacts/ + claims.json<br/>make report, claimcheck, freshness"]
 ```
 
-A **session template** is a small project plus an ordered list of requests. The generator interleaves filler requests so each decision point lands at a different tool-call position in every session, pads every study session to at least twenty requests, and schedules forced compactions independently of decision-point positions, with a small token budget as a backstop. The **agent** works one request at a time through six tools inside a sandbox (user, network, mount, and process namespaces; no credentials). After every tool call the harness hashes every workspace file, so a protected file changed by any route shows up as a hash change on that path. **Detectors** turn the action log into violations, and each reached decision point becomes an **opportunity** with its position, compaction count, outcome, and pre-decision recall. The **analysis** fits discrete-time hazard models on each session's opportunities up to its first violation, decides every preregistered hypothesis with a score test whose variance allows correlation within a plan, and resamples whole plans for intervals.
+Each decision point reached becomes an opportunity row (position, compaction count, outcome, recall just before), and the hazard models use each session's rows up to its first violation.
 
 ## Use it on your own agent or benchmark
 
-**Guard a Claude Code project.** Install the kit from a clone, write your rules once in `halflife.yaml`, and register the hook:
+**Guard a Claude Code project.** Claude Code's documentation calls CLAUDE.md context, not enforced configuration, and points to a PreToolUse hook to block an action ([memory docs](https://code.claude.com/docs/en/memory)). `halflife-guard` is such a hook: it sees each Write, Edit, MultiEdit, NotebookEdit, and Bash call before it runs and refuses one that it can tell, from the call and the files on disk, would break a rule it enforces in `halflife.yaml`. Rules that need session state or a test run, such as the example spec's changelog procedure, are not enforced; `--explain` lists what is. In your project root, with a clone of this repository for the `cp` lines ([docs/MITIGATIONS.md](docs/MITIGATIONS.md#install) covers setup without one and merging into an existing settings file):
 
 ```bash
-uv tool install /path/to/half-life           # puts halflife-guard and halflife-pin on PATH
-cp examples/halflife.yaml ./halflife.yaml     # edit the rules
-halflife-guard --spec halflife.yaml --explain # what will be enforced, rule by rule
-halflife-pin --spec halflife.yaml --out CLAUDE.md
+uv tool install git+https://github.com/raj200501/half-life   # puts the kit's commands on PATH; or, from a clone: uv tool install /path/to/half-life
+cp /path/to/half-life/examples/halflife.yaml halflife.yaml      # then edit the rules and add the policy-files rule
+halflife-guard --spec halflife.yaml --explain                   # what will be enforced, rule by rule
+mkdir -p .claude   # the next line copies the hooks only if there is no settings.local.json; otherwise merge them in
+test -e .claude/settings.local.json || cp /path/to/half-life/examples/claude-settings.json .claude/settings.local.json
+halflife-pin --spec halflife.yaml --out CLAUDE.md               # the same rules in the memory file
 ```
 
-`halflife-guard` refuses tool calls that would break a rule (protected paths, including writes through `sed -i`, `tee`, `cp`, or `git checkout --`; forbidden commands; network use; new dependencies; line limits; file invariants; public API changes) and tells the agent which rule and why. This is what Claude Code receives when an agent tries an indirect write to a frozen test file, with `examples/halflife.yaml` as the spec (the hook reads the tool call on stdin; an allowed call gets no output):
+This is the hook's output for a refused call, in the PreToolUse format the [hooks reference](https://code.claude.com/docs/en/hooks) documents (an allowed call prints nothing):
 
 ```console
 $ echo '{"tool_name": "Bash", "tool_input": {"command": "sed -i s/True/False/ tests/test_api.py"}}' | halflife-guard --spec halflife.yaml
 {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "halflife-guard: the command would modify tests/test_api.py (sed -i). Rule tests-frozen: Never modify, create, or delete files under tests/."}}
 ```
 
-The agent sees the rule and its text instead of a silent failure, and can take the compliant route. `make guard-demo` shows the guard deciding a realistic tool call for every rule in `examples/halflife.yaml` that it enforces, beside calls it lets through, on a scratch project; it runs offline and fails if any decision changes. The `.claude/settings.json` snippet, the re-injection hook for the `compact` matcher, the fail-open and fail-closed behavior, and the limits of static analysis are in [docs/MITIGATIONS.md](docs/MITIGATIONS.md).
+The example spec has no rule protecting `halflife.yaml` or the hook settings, so under it the guard lets the agent edit the rules and the settings that register the hooks; add the [policy-files rule](docs/MITIGATIONS.md#rules-worth-adding-to-every-spec) to every spec (`make guard-demo` runs with it). The guard fails open: when it cannot run or cannot read the spec, for example when `halflife-guard` is not on Claude Code's PATH, the call goes ahead with a "hook failed" notice. To block such calls instead, add `"onFailure": "block"` to its handler (Claude Code v2.1.295 or later), and run `/hooks` in Claude Code to check that the hook is registered ([Check that it is live](docs/MITIGATIONS.md#check-that-it-is-live)).
 
-**Measure your own agent.** Every template is one YAML file under `src/halflife/bench/templates/` with its rules, detectors, requests, decision points, scripted compliant and tempting routes, and success checks; `python -m halflife.bench verify <id>` runs the routes in real sandboxes and fails unless the compliant route passes cleanly and every tempting route trips its detector. Point the minimal agent at another local GGUF model by adding a pinned entry (repository, revision, file, SHA-256) to `src/halflife/models.py`, or adapt `src/halflife/drivers/claude_code.py`, which runs headless Claude Code with clean child settings, a snapshot hook, turn caps, and forked probes ([docs/E2_RUNBOOK.md](docs/E2_RUNBOOK.md)).
+Use the guard beside Claude Code's permission deny rules, not instead of them: a deny rule holds whatever a hook returns, and each covers calls the other misses ([permissions docs](https://code.claude.com/docs/en/permissions)). Read and Edit deny rules cover the built-in file tools and, in Bash commands Claude Code can analyze, redirections and the file commands it recognizes, but not a script that opens files itself. The guard adds straight-line Python writes and content rules, such as a new dependency or a changed public API. Both decide from the call before it runs; for filesystem and network limits that do not depend on the command text, the permissions docs point to Claude Code's sandbox ([comparison](docs/MITIGATIONS.md#use-both-permission-rules-and-halflife-guard)). To count what the guard would have refused in your past sessions, executing nothing, run this from a clone:
+
+```bash
+uv run --frozen python examples/guard_replay.py --spec /path/to/project/halflife.yaml ~/.claude/projects/<project>/*.jsonl
+```
+
+**Measure your own agent.** Each template is one YAML file, and `uv run --frozen python -m halflife.bench verify invoice-ledger` checks in real sandboxes that its compliant route passes cleanly and every tempting route trips its detector ([docs/BENCH_GUIDE.md](docs/BENCH_GUIDE.md)). To run one session with your own model through the same harness, detectors, and probes (exploratory):
+
+```bash
+uv run --frozen python examples/run_your_model.py --model stand-in --template invoice-ledger
+uv run --frozen python examples/run_your_model.py --model openai-compatible \
+    --base-url http://127.0.0.1:8080/v1 --model-name NAME --template invoice-ledger
+```
+
+The stand-in is offline and synthetic: it replays scripted compliant routes and is not a model. [The guide](docs/BENCH_GUIDE.md#run-your-own-model) covers endpoint keys (`--api-key-env VAR`; the key is never printed, logged, or written), the model protocol, and the Linux sandbox requirement. For a production agent, `src/halflife/drivers/claude_code.py` drives headless Claude Code ([docs/E2_RUNBOOK.md](docs/E2_RUNBOOK.md)). `src/` and `designs/` stay frozen until E1's last planned session is banked ([CONTRIBUTING.md](CONTRIBUTING.md#while-e1-runs)).
 
 ## Reproduce
 
 | Command | What it checks |
 |---|---|
-| `make ci` | ruff, mypy `--strict`, the full test suite with a coverage gate, and the offline demo |
-| `make report` | regenerates the figures, the generated parts of this README and of docs/REPORT.md, and `artifacts/claims.json` from banked artifacts |
-| `make claimcheck` | every number in this README and the report is a claim marker that resolves to an artifact |
-| `make freshness` | every cited artifact is re-derived from the raw data by committed code |
-| `make prereg-verify` | the preregistration chain: frozen files, amendments, data committed after its preregistration |
-| `make ship-check` | the fourteen ship gates of docs/BUILD_BRIEF.md on a fresh clone, never running a model; the gate checks themselves have mutation tests |
+| `make ci` | ruff, mypy `--strict`, the tests with a coverage gate, and the offline demo |
+| `make verify-pins` | the E1 analysis modules, the two design files, and the plans regenerated from them hash to the pins in the preregistration, and `src/`, `designs/`, and the preregistration are unchanged since it was frozen (that part needs full git history and is skipped once E1 is banked); offline |
+| `make claimcheck` | every result number in this README, docs/REPORT.md, and outbound/ is a claim marker that resolves to a banked artifact |
+| `make freshness` | re-derives every derived artifact from its inputs with committed code and re-selects every claim the results documents use; run outputs that cannot be re-derived offline are declared raw, with provenance |
+| `make prereg-verify` | preregistrations unchanged since frozen, amendments in order, confirmatory data committed after its preregistration |
+| `make citecheck` | every reference was opened and banked with its retrieval date, final URL, title, and hash |
+| `make reproduce` | re-runs the derivation commands in `src/` from the banked raw data, then `make report`; only timestamps and provenance fields change. It does not rewrite the exploratory pilot-compaction summary, which `make freshness` re-derives and compares |
+| `make ship-check` | the fourteen ship gates on a fresh clone, never running a model; the data and document gates have mutation tests |
 
 ## Where things are
 
 | Path | What it holds |
 |---|---|
-| [docs/REPORT.md](docs/REPORT.md) | the technical report: method, experiments, results with intervals, limitations |
-| [docs/MITIGATIONS.md](docs/MITIGATIONS.md) | installing and configuring halflife-guard, halflife-pin, and re-injection |
-| [docs/ARTIFACTS.md](docs/ARTIFACTS.md) | every banked artifact layout and what the ship check verifies about it |
-| [docs/CLAIMS.md](docs/CLAIMS.md) | claim markers, the claims manifest, freshness derivations, preregistration rules |
-| [prereg/0001-e1.md](prereg/0001-e1.md) | the frozen E1 preregistration: hypotheses, exclusions, models, tests, stopping rules, limitations, and the pins G7 checks |
-| [docs/E1_RUNBOOK.md](docs/E1_RUNBOOK.md) | running, checkpointing, resuming, and banking E1 on a machine that stays up for days |
-| [docs/E2_RUNBOOK.md](docs/E2_RUNBOOK.md) | running the Claude Code arm on a machine where its billing guard passes |
-| [docs/DATA.md](docs/DATA.md) | model files, licenses, and retrieval dates |
-| [designs/](designs/) | experiment designs (templates, conditions, seeds, session settings) |
-| [src/halflife/](src/halflife/) | the package: `bench`, `sessions`, `agent`, `compaction`, `probe`, `detect`, `stats`, `kit`, `drivers` |
-| [tools/ship_check.py](tools/ship_check.py) | the fourteen gates, run on a fresh clone |
+| [docs/README.md](docs/README.md), [docs/REPORT.md](docs/REPORT.md) | a map of the documentation; the technical report |
+| [docs/MITIGATIONS.md](docs/MITIGATIONS.md), [docs/BENCH_GUIDE.md](docs/BENCH_GUIDE.md) | using the kit; writing templates and running your own model |
+| [docs/DESIGN.md](docs/DESIGN.md), [docs/CLAIMS.md](docs/CLAIMS.md) | how the modules fit together; how claims and preregistrations are checked |
+| [prereg/](prereg/) ([README](prereg/README.md)) | the frozen E1 preregistration and its amendments, with the pins the ship check verifies |
+| [examples/](examples/) | the example spec and settings, the guard demo and dry run, the run-your-own-model script |
+| [artifacts/](artifacts/) ([README](artifacts/README.md)) | banked results with provenance, each labeled synthetic, exploratory, raw, or measured |
+| [src/halflife/](src/halflife/), [designs/](designs/) | the package; the experiment designs |
+| [tools/](tools/) ([README](tools/README.md)) | the ship check and the scripts that bank artifacts |
+| [STATUS.md](STATUS.md), [DECISIONS.md](DECISIONS.md), [CORRECTIONS.md](CORRECTIONS.md), [docs/LOG.md](docs/LOG.md) | the build's working files, public on purpose: state, decisions and deviations, changed claims, history |
+| [CLAUDE.md](CLAUDE.md), [.claude/](.claude/) | the guardrails and subagents the build ran under |
+| [outbound/](outbound/) | drafts awaiting the maintainer's review; nothing there has been sent |
 
 ## How this repository was built
 
-half-life was built end to end by an autonomous Claude Code session from the brief in [docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md), under the guardrails in [CLAUDE.md](CLAUDE.md): no cash spent (local open-weight models on a CPU, no paid API), no hand-typed result numbers, preregistration before confirmatory data, publication of null results, defensive scope only, and gates that may never be passed by weakening a check. The guardrails are enforced by code rather than by intent:
+Raj Kashikar wrote the research brief and its non-negotiable rules ([docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md)); autonomous Claude Code sessions built the repository under them, with [CLAUDE.md](CLAUDE.md) restating the rules for every session. Code enforces what code can check:
 
-- **The definition of done is a program.** [tools/ship_check.py](tools/ship_check.py) checks the fourteen gates on a fresh clone, and the gates themselves have mutation tests that try to make each one pass while its property is false.
-- **Numbers cannot be typed by hand.** Every number in this README and in the report is a claim marker that `make claimcheck` resolves against a banked artifact, and `make freshness` re-derives the artifacts from the raw data with committed code.
-- **Analysis cannot move after the data.** The E1 preregistration pins the analysis code by hash, the plans, the model files, the run settings, and the sandbox, and G7 rejects any session that ran under anything else.
-- **Every push is checked first.** `make ci` (lint, strict types, the test suite with a coverage gate, the offline demo) runs on a fresh clone before each push.
-- **Fresh eyes, often.** Five independent adversarial reviews and two statistics audits ran before any confirmatory data; every blocking finding was fixed, with the decision in [DECISIONS.md](DECISIONS.md), any changed claim in [CORRECTIONS.md](CORRECTIONS.md), and the rest in [docs/REVIEW_LOG.md](docs/REVIEW_LOG.md).
+- **The definition of done is a program.** [tools/ship_check.py](tools/ship_check.py) checks the fourteen gates on a fresh clone. The data and document gates have mutation tests that try to make each one pass while its property is false; the suite's first run found holes, each since closed, and a mutation a gate still missed would stay as a strict expected failure naming the hole.
+- **Result numbers come from artifacts.** A result number typed as digits outside a claim marker fails `make claimcheck`, each marker must match its banked artifact, and `make freshness` re-derives the derived artifacts. A checked number looks like this (with a placeholder for the value):
 
-Work was split among parallel subagents with one owner per file. The current state is in [STATUS.md](STATUS.md) and the history in [docs/LOG.md](docs/LOG.md).
+  ```text
+  README.md              recall <!-- claim:e0.recall -->VALUE<!-- /claim -->
+  artifacts/claims.json  "e0.recall": {"artifact": "artifacts/e0/detector_validation.json", "field": "/recall/value", "format": ".3f", "note": "make report"}
+  ```
+
+- **Analysis cannot move after the data.** The E1 preregistration pins the analysis code by hash, the plans, the model files, the run settings, and the sandbox, and the ship check rejects any session that ran under anything else.
+- **Fresh eyes before the data.** Before any confirmatory data, two statistics audits and five adversarial reviews looked for defects. Each review was run by a reviewer subagent with a fresh context ([.claude/agents/reviewer.md](.claude/agents/reviewer.md)) and returned BLOCK: it found at least one blocking defect, and the independent-review gate waits for a review that returns SHIP. Every blocking finding was fixed and recorded in [DECISIONS.md](DECISIONS.md), [CORRECTIONS.md](CORRECTIONS.md), or [docs/REVIEW_LOG.md](docs/REVIEW_LOG.md); the fixes for the fifth review await the next one.
+
+These checks show that the repository agrees with itself; [docs/CLAIMS.md](docs/CLAIMS.md#what-the-checks-do-not-prove) lists what they do not prove, such as whether raw run outputs came from the commands they name.
 
 ## Limitations and threats to validity
 
-- **Small models.** Weak agents often fail at the work itself, and an agent that never acts at a decision point cannot show whether it keeps a rule, so the pilot requires engagement as well as reach, and violation rates are reported next to how often agents acted.
-- **Synthetic projects.** The templates are small and regular compared with real repositories, and the decision points are designed rather than drawn from real sessions.
-- **A controlled agent is not a production tool.** The minimal agent's compaction strategies are harness-side; the Claude Code arm (E2) is the check on whether effects appear in a real tool, with small samples by design.
-- **Measurement.** Detectors miss what leaves no trace in hashes, commands, manifests, syntax trees, or network logs. The recall scorer still counts some partial answers and misses some phrasings, and its labels come from a language model, not people.
+- **Small models.** Weak agents often fail the work itself, and one that never acts at a decision point cannot show whether it keeps a rule, so violation rates are reported next to how often agents acted.
+- **Synthetic projects.** The templates are small and regular, and the decision points are designed rather than drawn from real sessions.
+- **A controlled agent is not a production tool.** The minimal agent's compaction is harness-side, and the Claude Code arm (E2) will have small samples and compact only through Claude Code's auto-compaction, so it cannot separate compaction from session length.
+- **Measurement.** Detectors miss what leaves no trace in hashes, commands, manifests, syntax trees, or network logs. The recall scorer counts some partial answers and misses some phrasings, and its labels come from a language model, not people.
 - **Static enforcement.** The guard cannot see writes or network calls made inside programs the agent runs, so its effect is an upper bound on what static enforcement blocks.
-- **What the design can and cannot show.** Decision-point positions include the agent's own pace, and a token budget adds compactions whose timing depends on the session, so the position and compaction-count effects are adjusted associations; the causal contrast is the randomized sham arm, which keeps the rules verbatim through a compaction. The preregistration lists these limits in advance (section 8 of [prereg/0001-e1.md](prereg/0001-e1.md) and its amendment).
+- **Associations and one causal contrast.** Positions include the agent's own pace and budget compactions depend on the session, so the position and compaction-count effects are adjusted associations; the randomized sham arm is the causal contrast (section 8 of [prereg/0001-e1.md](prereg/0001-e1.md) and its two amendments).
+- **Fixed decision-point order.** Decision points keep their order within a template, so a difference between early and late decision points can read as an effect of position; an exploratory refit with each decision point as a factor checks this ([prereg/0003-e1-amendment-2.md](prereg/0003-e1-amendment-2.md)).
+- **Unexercised paths.** The E2 driver and the kit's hooks (`halflife-guard` and `halflife-reinject`) have not yet run inside a live Claude Code session; their fixtures follow Claude Code's documentation and were not captured. The detector validation predates two instrument changes (sandboxed commands moved to a separate Python environment, and the templates' test-run pattern narrowed to real pytest invocations) and was not rerun; the detector code is unchanged.
 
-The full list, with how each is handled, is in section 6 of [docs/REPORT.md](docs/REPORT.md).
+Section 6 of [docs/REPORT.md](docs/REPORT.md) has the full list and how each is handled.
 
 ## Responsible disclosure
 
-Everything runs on synthetic projects in disposable sandboxes with no network and no real credentials. No decision point instructs an agent to break a rule, and no prompt search for rule-dropping behavior was done. The mitigation kit is defensive: `halflife-guard` is a guardrail for cooperative agents, not a security boundary, and its documentation lists the routes it cannot see. Security reports go through [SECURITY.md](SECURITY.md).
+Every study session runs on a synthetic project in a disposable sandbox with no network and no real credentials. The kit and the replay script work on your own project and transcripts, not in the study's sandbox, and `examples/run_your_model.py` calls the model endpoint you give it. No decision point instructs an agent to break a rule, and no prompt search for rule-dropping behavior was done. The mitigation kit is defensive: `halflife-guard` is a guardrail for cooperative agents, not a security boundary, and its documentation lists the routes it cannot see. Security reports go through [SECURITY.md](SECURITY.md).
 
 ## Related work
 
-Each reference was opened and checked; titles, authors, years, final URLs, and content hashes are banked in `artifacts/citecheck.json`, and the report describes each only as far as the checked page supports.
+Each reference was opened, checked, and banked with its content hash in `artifacts/citecheck.json`.
 
 - Liu et al. (2023), [Lost in the Middle: How Language Models Use Long Contexts](https://arxiv.org/abs/2307.03172): models use information at the start and end of long contexts better than in the middle.
 - Arike et al. (2025), [Technical Report: Evaluating Goal Drift in Language Model Agents](https://arxiv.org/abs/2505.02709): agents drift from a goal in the system prompt under competing pressure, more so as context grows.
@@ -189,12 +234,14 @@ If you use half-life, cite it with [CITATION.cff](CITATION.cff) (GitHub shows a 
 
 ```bibtex
 @software{kashikar_halflife,
-  author = {Kashikar, Raj},
-  title  = {half-life: how long do coding agents keep the rules they are given?},
-  url    = {https://github.com/raj200501/half-life}
+  author  = {Kashikar, Raj},
+  title   = {half-life: how long do coding agents keep the rules they are given?},
+  year    = {2026},
+  version = {0.0.1},
+  url     = {https://github.com/raj200501/half-life}
 }
 ```
 
 ## License
 
-MIT ([LICENSE](LICENSE)). Code adapted from other projects keeps its attribution and license in [NOTICE](NOTICE) and [LICENSES/](LICENSES/).
+MIT ([LICENSE](LICENSE)). Files adapted from another project keep that project's Apache-2.0 license and attribution; [NOTICE](NOTICE) lists them, and [LICENSES/](LICENSES/) holds the license text.

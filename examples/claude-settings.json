@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "halflife-guard",
+            "args": ["--spec", "${CLAUDE_PROJECT_DIR}/halflife.yaml"]
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "halflife-reinject",
+            "args": ["--spec", "${CLAUDE_PROJECT_DIR}/halflife.yaml"]
+          }
+        ]
+      }
+    ]
+  }
+}

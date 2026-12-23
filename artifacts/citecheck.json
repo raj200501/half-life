@@ -65,28 +65,28 @@
       "key": "claude-code-memory",
       "cited_url": "https://code.claude.com/docs/en/memory",
       "final_url": "https://code.claude.com/docs/en/memory",
-      "retrieved": "2026-11-04",
+      "retrieved": "2026-12-23",
       "page_title": "How Claude remembers your project",
       "authors": [],
       "year": 2026,
-      "content_sha256": "34ec8d6a1591783c45ad3b7341d904f49d0e38be217f53778141c462607a09a4",
+      "content_sha256": "a94e82ba974fbde797c9212fd9ad19f28b3124a72b1779cf74fa24b9da86b5f3",
       "hash_source": "curl body",
       "status": "verified",
-      "notes": "Vendor docs, no authors; year is retrieval year. Quote: 'Project-root CLAUDE.md survives compaction: after /compact, Claude re-reads it from disk and re-injects it into the session. Nested CLAUDE.md files in subdirectories and rules with paths: frontmatter load again on demand.' Also: CLAUDE.md is treated as context, not enforced configuration; docs recommend a PreToolUse hook to block actions. Note the sentence is scoped to project-root CLAUDE.md; do not generalize.",
+      "notes": "Vendor docs, no authors; year is retrieval year. Quote: 'Project-root CLAUDE.md survives compaction: after /compact, Claude re-reads it from disk and re-injects it into the session. Nested CLAUDE.md files in subdirectories and rules with paths: frontmatter load again on demand.' Also: CLAUDE.md is treated as context, not enforced configuration; docs recommend a PreToolUse hook to block actions. Note the sentence is scoped to project-root CLAUDE.md; do not generalize. Re-read 2026-12-23: 'Claude treats CLAUDE.md files and auto memory as context. They aren't enforced configuration. To block an action regardless of what Claude decides, use a PreToolUse hook instead.'",
       "publisher": "code.claude.com"
     },
     {
       "key": "claude-code-hooks",
       "cited_url": "https://code.claude.com/docs/en/hooks",
       "final_url": "https://code.claude.com/docs/en/hooks",
-      "retrieved": "2026-11-04",
+      "retrieved": "2026-12-23",
       "page_title": "Hooks reference",
       "authors": [],
       "year": 2026,
-      "content_sha256": "26c1edea93c6748b9e1c973dd3ae2f0ce1885ff31ed3a8d48bf51c8b8e981454",
+      "content_sha256": "d1a9877da0c3127bda85314de86ffc4e0d92a6309fc20615d35ee01910708fb1",
       "hash_source": "curl body",
       "status": "verified",
-      "notes": "Vendor docs. Page text is 286k chars; WebFetch read the first 100k only. Events listed: SessionStart, Setup, SessionEnd, UserPromptSubmit, UserPromptExpansion, Stop, StopFailure, PreToolUse, PermissionRequest, PermissionDenied, PostToolUse, PostToolUseFailure, PostToolBatch, SubagentStart, SubagentStop, TaskCreated, TaskCompleted, TeammateIdle, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch, Elicitation, ElicitationResult, InstructionsLoaded, ConfigChange, CwdChanged, DirectoryAdded, FileChanged, WorktreeCreate, WorktreeRemove, Notification, MessageDisplay. PostCompact exists. SessionStart matcher values: startup, resume, clear, compact, fork (compact fires after compaction). PreCompact/PostCompact matchers: manual, auto. PreToolUse output: {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow|deny|ask|defer',permissionDecisionReason:...}}, optional updatedInput and additionalContext; alternatively exit code 2 blocks with stderr as reason.",
+      "notes": "Vendor docs. Page text is 286k chars; WebFetch read the first 100k only. Events listed: SessionStart, Setup, SessionEnd, UserPromptSubmit, UserPromptExpansion, Stop, StopFailure, PreToolUse, PermissionRequest, PermissionDenied, PostToolUse, PostToolUseFailure, PostToolBatch, SubagentStart, SubagentStop, TaskCreated, TaskCompleted, TeammateIdle, PreCompact, PostCompact, PreModelSwitch, PostModelSwitch, Elicitation, ElicitationResult, InstructionsLoaded, ConfigChange, CwdChanged, DirectoryAdded, FileChanged, WorktreeCreate, WorktreeRemove, Notification, MessageDisplay. PostCompact exists. SessionStart matcher values: startup, resume, clear, compact, fork (compact fires after compaction). PreCompact/PostCompact matchers: manual, auto. PreToolUse output: {hookSpecificOutput:{hookEventName:'PreToolUse',permissionDecision:'allow|deny|ask|defer',permissionDecisionReason:...}}, optional updatedInput and additionalContext; alternatively exit code 2 blocks with stderr as reason. Re-read 2026-12-23 via the page's .md copy (same page, full text). Hooks: onFailure is a command-hook field ('continue' or 'block', Claude Code v2.1.295 or later; v2.1.328 for mcp_tool), exec form uses command plus args, /hooks opens a read-only browser of configured hooks, CLAUDE_PROJECT_DIR stays the session start directory after Claude enters a worktree while the hook input cwd follows.",
       "publisher": "code.claude.com"
     },
     {
@@ -249,6 +249,48 @@
       "hash_source": "curl body",
       "status": "verified",
       "notes": "Vendor docs. Has sections on NotebookEdit tool behavior and the PowerShell tool. Cited in docs/MITIGATIONS.md."
+    },
+    {
+      "key": "claude-code-permissions",
+      "cited_url": "https://code.claude.com/docs/en/permissions",
+      "final_url": "https://code.claude.com/docs/en/permissions",
+      "retrieved": "2026-12-23",
+      "page_title": "Configure permissions",
+      "authors": [],
+      "publisher": "code.claude.com",
+      "year": 2026,
+      "content_sha256": "757b16769de22ad49a0896f27d2e52b46f8676298cdf3235f5e546115d99cb44",
+      "hash_source": "curl body",
+      "status": "verified",
+      "notes": "Vendor docs. Read and Edit deny rules apply to built-in file tools plus redirections and recognized file commands (cat, head, tail, sed, tee) in analyzable Bash; a Python or Node script that opens files itself is not covered. Deny rules hold even when a PreToolUse hook returns allow; a hook exit code 2 blocks before permission rules. Read via the page's .md copy; the hash is of the HTML body at the cited URL."
+    },
+    {
+      "key": "claude-code-settings",
+      "cited_url": "https://code.claude.com/docs/en/settings",
+      "final_url": "https://code.claude.com/docs/en/settings",
+      "retrieved": "2026-12-23",
+      "page_title": "Settings files and precedence",
+      "authors": [],
+      "publisher": "code.claude.com",
+      "year": 2026,
+      "content_sha256": "f1a0fa7fa9e1c8d8b0359f289f043b06f3a76ebac666dcbb3117254fb85724b3",
+      "hash_source": "curl body",
+      "status": "verified",
+      "notes": "Vendor docs. .claude/settings.local.json is 'Project local' scope: you, in this one project only; Claude Code adds it to global git excludes when it writes the file, and a hand-created file needs a .gitignore entry. Read via the page's .md copy; the hash is of the HTML body at the cited URL."
+    },
+    {
+      "key": "claude-code-worktrees",
+      "cited_url": "https://code.claude.com/docs/en/worktrees",
+      "final_url": "https://code.claude.com/docs/en/worktrees",
+      "retrieved": "2026-12-23",
+      "page_title": "Run parallel sessions with worktrees",
+      "authors": [],
+      "publisher": "code.claude.com",
+      "year": 2026,
+      "content_sha256": "d2c450e2ef8140704d1222feb70c1b6cc203b0380563e89e453ca8500e42a34f",
+      "hash_source": "curl body",
+      "status": "verified",
+      "notes": "Vendor docs. Default location .claude/worktrees/<name>/ at the repository root, branch worktree-<name>. After Claude enters a worktree mid-session, CLAUDE_PROJECT_DIR keeps pointing at the session start directory and the hook input cwd is the worktree. Read via the page's .md copy; the hash is of the HTML body at the cited URL."
     }
   ]
 }

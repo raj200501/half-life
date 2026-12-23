@@ -113,9 +113,9 @@ Design parameters, thresholds, caps, and other numbers that are not results go i
 
 An entry that matches nothing is noted, so stale entries are visible.
 
-## Freshness: re-deriving every live number
+## Freshness: re-deriving derived artifacts and re-selecting every live claim
 
-claimcheck asks whether each number equals its artifact; freshness asks whether the artifact is still what the committed code derives from the lower-level artifacts. A number that was true when written but went stale passes the first and fails the second.
+claimcheck asks whether each number equals its artifact; freshness asks whether each derived artifact is still what the committed code derives from its inputs, and selects every live claim again. A number that was true when written but went stale passes the first and fails the second. Raw artifacts are not re-derived (see Known limits).
 
 Each artifact a claim cites must be either derived or raw.
 
@@ -149,6 +149,27 @@ Bank pilots, power analyses, and other files written before the preregistration 
 - References that are banked but not cited (for example ones dropped because nothing opened) are noted, not failed.
 
 The verdict is `CITECHECK: PASS <n> verified`, where n counts the distinct references cited, or `CITECHECK: FAIL <n> problem(s)`.
+
+## What the checks do not prove
+
+The checks show that the repository agrees with itself: numbers with artifacts, artifacts with code, and data with the preregistrations before it. Some guarantees rest on process and the commit record instead, and no offline check can establish them.
+
+Machine-checked:
+
+- Every digit sequence in a results document is a claim whose rendered value equals its artifact, or falls under an exemption or the allowlist (claimcheck).
+- Every derived artifact equals what the repository's code computes from its declared inputs, and every live claim selects the same value again (freshness).
+- Every preregistration is unchanged since its first commit, and every artifact that declares itself confirmatory was first committed after the preregistration it names, by commit ancestry (prereg-verify).
+- Every banked E1 session carries a run stamp naming a commit that is, or descends from, the preregistration commit and has the same `src/` and `designs/`, with no uncommitted change to a tracked file under `src/` or `designs/` when the session started (`git_dirty` false). Each session also matches the pinned plans, models, run settings, and sandbox, and a full ship check reruns the E1 analysis on the banked rows and requires every output to equal its banked file (G7).
+
+Resting on process and the commit record:
+
+- That a session ran only committed code. Its run stamp, taken when the session starts, sees uncommitted changes to tracked files under `src/` and `designs/` only, so an untracked file there, an edit made while the session runs, or an uncommitted change elsewhere (for example to `tools/round_robin.py`) does not show in it.
+- That raw artifacts (runner output, session logs, provenance blocks) came from the commands they name. Freshness accepts a raw artifact on its own `command` and `git_sha`, and G7 reads the run stamps the runner wrote; nothing offline can rerun a model session.
+- That the git history was not rewritten. The order checks read the history as it stands, and commit dates are what the committer's clock recorded.
+- That artifacts describe themselves honestly: prereg-verify trusts each artifact's own `confirmatory` flag, and G5's probe-leakage count comes from the leak counts the harness recorded in each session's row.
+- That the seeded E0 cases were written without reading the detector code (DECISIONS.md D-017), and that the recall-probe labels came from a labeling agent that never saw the scorer (LLM labels, not human labels; D-038).
+- That `artifacts/review/latest.json` was written by a fresh reviewer subagent: G12 trusts its `reviewer` field.
+- That no result is written in words, in code, or inside an identifier, where no digit scan sees it (Known limits); the reviewer checks for these.
 
 ## Known limits
 

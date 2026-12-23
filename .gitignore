@@ -29,3 +29,11 @@ htmlcov/
 dist/
 build/
 *.egg-info/
+
+# Personal and editor files
+.claude/settings.local.json
+CLAUDE.local.md
+.DS_Store
+.idea/
+.vscode/
+*.swp

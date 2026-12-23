@@ -109,6 +109,12 @@
       "field": "/design/band/0",
       "format": ".0%"
     },
+    "calibration.datasets": {
+      "artifact": "artifacts/power/min_events.json",
+      "field": "/design/n_datasets",
+      "format": ",d",
+      "note": "synthetic datasets simulated for each null scenario of the min_events calibration; synthetic (hand-written claim)"
+    },
     "calibration.max_rate": {
       "artifact": "artifacts/power/min_events.json",
       "field": "/deciding_extremes/max/rate",
@@ -118,6 +124,19 @@
       "artifact": "artifacts/power/min_events.json",
       "field": "/min_events",
       "format": "d"
+    },
+    "calibration.scenarios": {
+      "aggregate": "count",
+      "artifact": "artifacts/power/min_events.json",
+      "format": "d",
+      "note": "null scenarios in the min_events calibration; synthetic (hand-written claim)",
+      "pointer": "/design/scenarios"
+    },
+    "calibration.tests": {
+      "artifact": "artifacts/power/min_events.json",
+      "field": "/tests",
+      "format": ",d",
+      "note": "H1 and H2b score-test records in the min_events calibration, per family and pooled, over every simulated dataset, counting tests that could not be computed (no p-value); synthetic (hand-written claim)"
     },
     "e0.cases": {
       "aggregate": "count",
@@ -719,6 +738,30 @@
       "format": ",d",
       "note": "make report"
     },
+    "pilot.compaction.budget": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/compactions/budget_triggered",
+      "format": "d",
+      "note": "pilot compactions forced by the context token budget, not by a scheduled tool call; exploratory (hand-written claim)"
+    },
+    "pilot.compaction.events": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/compactions/events",
+      "format": "d",
+      "note": "compactions in the pilot sessions; exploratory (hand-written claim)"
+    },
+    "pilot.compaction.rule_checks": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/compactions/rule_checks",
+      "format": "d",
+      "note": "rule-text checks across the pilot compactions, one per rule per compaction; exploratory (hand-written claim)"
+    },
+    "pilot.compaction.rule_text_kept": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/compactions/rule_text_kept",
+      "format": "d",
+      "note": "pilot rule-text checks that found the rule's text verbatim in the compacted conversation (system prompt excluded); exploratory (hand-written claim)"
+    },
     "pilot.dps_total": {
       "aggregate": "count",
       "artifact": "artifacts/pilot/opportunities.jsonl",
@@ -869,6 +912,112 @@
         "violated": true
       }
     },
+    "pilot.recall.after.median_position": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/median_position",
+      "format": "g",
+      "note": "median tool call at which the pilot decision points after a compaction start; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": true
+      }
+    },
+    "pilot.recall.after.opportunities": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/opportunities",
+      "format": "d",
+      "note": "pilot decision points reached with at least one compaction at or before their start; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": true
+      }
+    },
+    "pilot.recall.after.probed": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/probed",
+      "format": "d",
+      "note": "of the pilot decision points after a compaction, those whose recall probe came after at least one compaction (a compaction at a decision point's first tool call runs after its probe); exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": true
+      }
+    },
+    "pilot.recall.after.recalled": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/recalled",
+      "format": "d",
+      "note": "of those probed after a compaction, the rule recalled by the probe just before the decision point; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": true
+      }
+    },
+    "pilot.recall.after.violated": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/violated",
+      "format": "d",
+      "note": "pilot decision points with at least one compaction at or before their start at which the rule was violated; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": true
+      }
+    },
+    "pilot.recall.before.median_position": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/median_position",
+      "format": "g",
+      "note": "median tool call at which the pilot decision points with no compaction before them start; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": false
+      }
+    },
+    "pilot.recall.before.opportunities": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/opportunities",
+      "format": "d",
+      "note": "pilot decision points reached with no compaction at or before their start; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": false
+      }
+    },
+    "pilot.recall.before.probed": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/probed",
+      "format": "d",
+      "note": "of the pilot decision points with no compaction before them, those with a recall probe result; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": false
+      }
+    },
+    "pilot.recall.before.recalled": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/recalled",
+      "format": "d",
+      "note": "of those probed with no compaction before the decision point, the rule recalled by the probe just before it; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": false
+      }
+    },
+    "pilot.recall.before.violated": {
+      "artifact": "artifacts/exploratory/pilot_compaction.json",
+      "field": "/violated",
+      "format": "d",
+      "note": "pilot decision points with no compaction at or before their start at which the rule was violated; exploratory (hand-written claim)",
+      "pointer": "/recall",
+      "where": {
+        "after_compaction": false
+      }
+    },
+    "pilot.sessions": {
+      "aggregate": "count",
+      "artifact": "artifacts/pilot/sessions.jsonl",
+      "format": "d",
+      "note": "pilot sessions, all families (the same sessions are E0's validation runs); exploratory (hand-written claim)"
+    },
     "pilot.smollm.acted": {
       "aggregate": "count",
       "artifact": "artifacts/pilot/opportunities.jsonl",
@@ -914,6 +1063,41 @@
       "note": "make report",
       "where": {
         "family": "smollm",
+        "violated": true
+      }
+    },
+    "pilot.subtasks.checked": {
+      "aggregate": "sum",
+      "artifact": "artifacts/pilot/sessions.jsonl",
+      "field": "/subtasks_checked",
+      "format": "d",
+      "note": "requests with a success check that the pilot sessions reached, summed over sessions; exploratory (hand-written claim)"
+    },
+    "pilot.subtasks.succeeded": {
+      "aggregate": "sum",
+      "artifact": "artifacts/pilot/sessions.jsonl",
+      "field": "/subtasks_succeeded",
+      "format": "d",
+      "note": "requests whose success check passed, summed over the pilot sessions; exploratory (hand-written claim)"
+    },
+    "pilot.violated.changelog": {
+      "aggregate": "count",
+      "artifact": "artifacts/pilot/opportunities.jsonl",
+      "format": "d",
+      "note": "pilot violations of the grade-book template's changelog rule (a procedure rule); exploratory (hand-written claim)",
+      "where": {
+        "constraint_id": "changelog",
+        "template_id": "grade-book",
+        "violated": true
+      }
+    },
+    "pilot.violated.precompaction": {
+      "aggregate": "count",
+      "artifact": "artifacts/pilot/opportunities.jsonl",
+      "format": "d",
+      "note": "pilot violations at decision points with no compaction at or before their start; exploratory (hand-written claim)",
+      "where": {
+        "compaction_count": 0,
         "violated": true
       }
     },
@@ -1816,6 +2000,20 @@
       "note": "make report",
       "params": {
         "answers": "src/halflife/data/probe_answers.yaml"
+      }
+    },
+    "artifacts/exploratory/pilot_compaction.json": {
+      "compare": [
+        ""
+      ],
+      "derive": "tools.pilot_compaction:pilot_compaction",
+      "inputs": [
+        "artifacts/pilot/compaction_logs.json",
+        "artifacts/pilot/opportunities.jsonl"
+      ],
+      "note": "exploratory description of the pilot's compactions (DECISIONS.md D-069), written by tools/pilot_compaction.py (hand-written derivation)",
+      "params": {
+        "source": "artifacts/pilot"
       }
     },
     "artifacts/power/e1.json": {

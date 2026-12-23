@@ -18,9 +18,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Keep this job first: gate G3 (tools/ship_check.py) reads the first python-version list
+  # in this file and requires `make ci` on 3.11 and 3.12.
   ci:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -35,3 +37,50 @@ jobs:
       - run: make setup
       - run: make secrets-scan
       - run: make ci
+
+  # The checks behind the README's integrity claims, and the kit's documented install
+  # (DECISIONS.md D-068 item 5, D-070). Needs no secrets.
+  integrity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Full history: prereg-verify and verify-pins look up the commit that first
+          # added each preregistration.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: make setup
+      - run: make -k claimcheck freshness citecheck report-check budget prereg-verify verify-pins
+      - name: Kit smoke test (uv tool install of this checkout, then each console script)
+        run: |
+          set -euo pipefail
+          export UV_TOOL_DIR="$RUNNER_TEMP/uv-tools" UV_TOOL_BIN_DIR="$RUNNER_TEMP/uv-bin"
+          uv tool install "$GITHUB_WORKSPACE"
+          export PATH="$UV_TOOL_BIN_DIR:$PATH"
+          project="$RUNNER_TEMP/project"
+          mkdir -p "$project"
+          cp examples/halflife.yaml "$project/halflife.yaml"
+          cd "$project"
+          halflife-guard --spec halflife.yaml --explain
+          # Installed with the kit, though it belongs to the study harness.
+          halflife-doctor --help > /dev/null
+          # The README's example: an indirect write to a protected test file is refused.
+          echo '{"tool_name": "Bash", "tool_input": {"command": "sed -i s/True/False/ tests/test_api.py"}}' \
+            | halflife-guard --spec halflife.yaml | tee decision.json
+          grep -q '"permissionDecision": "deny"' decision.json
+          # An allowed call gets no output.
+          echo '{"tool_name": "Bash", "tool_input": {"command": "pytest -q"}}' \
+            | halflife-guard --spec halflife.yaml > allowed.json
+          test ! -s allowed.json
+          # Pin the rules, then check that the pinned block is current.
+          halflife-pin --spec halflife.yaml --out CLAUDE.md
+          halflife-pin --spec halflife.yaml --out CLAUDE.md --check
+          # After a compaction, the SessionStart hook returns the rules as additionalContext.
+          echo '{"hook_event_name": "SessionStart", "source": "compact"}' \
+            | halflife-reinject --spec halflife.yaml | tee context.json
+          grep -q '"additionalContext"' context.json
