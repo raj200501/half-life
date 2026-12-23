@@ -14,7 +14,33 @@ TARGETS := setup doctor test lint typecheck ci demo prereg-verify claimcheck fre
 .PHONY: help setup-local subject-env report-check guard-demo $(TARGETS)
 
 help:
-	@echo "targets: $(TARGETS)"
+	@echo "half-life: make <target>"
+	@echo ""
+	@echo "Try it"
+	@echo "  setup          install the locked dependencies into .venv (uv sync --frozen)"
+	@echo "  demo           replay a recorded synthetic session offline; diff against the golden output"
+	@echo "  guard-demo     watch halflife-guard decide realistic Claude Code tool calls (offline)"
+	@echo "  report         rewrite the figures and the generated parts of docs/REPORT.md from artifacts"
+	@echo ""
+	@echo "Develop"
+	@echo "  ci             lint, typecheck, test, demo (what CI runs)"
+	@echo "  lint           ruff check and ruff format --check"
+	@echo "  typecheck      mypy --strict on src/halflife"
+	@echo "  test           pytest with coverage (fails under 85%)"
+	@echo "  doctor         report Docker, GPU, RAM, disk, the claude CLI and billing guard, sandboxes"
+	@echo "  setup-local    add the llama.cpp backend for running local models"
+	@echo ""
+	@echo "Integrity checks"
+	@echo "  claimcheck     every result number in README.md and docs/REPORT.md traced to an artifact"
+	@echo "  freshness      re-derive every live number from its artifact"
+	@echo "  report-check   list anything make report would change (stale figures or text)"
+	@echo "  prereg-verify  preregistrations unchanged since they were frozen; amendments in order"
+	@echo "  citecheck      every reference verified (offline, from artifacts/citecheck.json)"
+	@echo "  secrets-scan   scan tracked files for secrets"
+	@echo "  budget         cash_usd = 0 and every usage cap respected"
+	@echo "  review         validate and print the latest independent review"
+	@echo "  reproduce      re-run every derivation from the banked raw data, then make report"
+	@echo "  ship-check     all fourteen ship gates on a fresh clone"
 
 setup:
 	$(UV) sync --frozen
